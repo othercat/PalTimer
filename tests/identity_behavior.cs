@@ -69,7 +69,8 @@ internal static partial class CompetitionBehavior
 
             manual("丿灬夜狼"); await menu(); before = bytes(directory);
             wire.RegisterStatus = 503; start();
-            await Until(() => File.ReadAllText(Path.Combine(store.Root, "network.log")).Contains("device-register-retry"),
+            string networkLog = Path.Combine(store.Root, "network.log");
+            await Until(() => File.Exists(networkLog) && File.ReadAllText(networkLog).Contains("device-register-retry"),
                 "failed gameplay-start synchronization exercised");
             Check(before.SequenceEqual(bytes(directory)) && client.Enabled, "HTTP failure preserves offline identity and timing");
             wire.RegisterStatus = 200; wire.RegistrationBody = "invalid json"; await retry();

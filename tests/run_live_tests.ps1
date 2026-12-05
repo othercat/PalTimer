@@ -9,6 +9,7 @@ $csc = & $vswhere -latest -products '*' -version '[18.0,19.0)' -find 'MSBuild\**
 if (!$csc) { throw 'VS 2026 Roslyn not found' }
 $sources = @('RankingConfiguration.cs','GameplayIdentity.cs','CompetitionProtocol.cs','CompetitionStorage.cs','CompetitionTransport.cs','CompetitionAuth.cs','CompetitionBuildRegistration.cs','CompetitionClient.cs','CompetitionLive.cs','CompetitionGameSettings.cs','CompetitionPlayerIdentity.cs','LocalPlayerIdentity.cs','IdentityBehaviorSnapshot.cs') | ForEach-Object { $component = Join-Path $repo ('PalTimerOnline\' + $_); if (Test-Path -LiteralPath $component) { $component } else { Join-Path $repo ('Pal98Timer\' + $_) } }
 $sources += Join-Path $PSScriptRoot 'live_behavior.cs'
+$sources += Join-Path $PSScriptRoot 'CompetitionClientTestControls.cs'
 $sources += Join-Path $PSScriptRoot 'live_connectivity.cs'
 $sources += Join-Path $PSScriptRoot 'live_no_review.cs'
 $sources += @('TimingModeReader.cs', 'Dx9TimingCategory.cs', 'HObj.cs') | ForEach-Object { Join-Path $repo ('Pal98Timer\' + $_) }
@@ -18,6 +19,9 @@ $sources += Join-Path $repo 'Pal98Timer\OriginalChallengeIdentity.cs'
 $sources += Join-Path $repo 'Pal98Timer\EffectiveChallengeConfiguration.cs'
 $sources += @('ChallengeRelayContract.cs','ChallengeJsonSyntax.cs','OriginalChallengeRuntimeContract.cs') | ForEach-Object { Join-Path $PalSharedSourceRoot $_ }
 $sources += Join-Path $repo 'Pal98Timer\SdlpalBridge.cs'
+$sources += Join-Path $repo 'Pal98Timer\RunStatistics.cs'
+$sources += Join-Path $repo 'Pal98Timer\R132RuleSettings.cs'
+$sources += Join-Path $repo 'PalTimerOnline\WealthBalance.cs'
 $exe = Join-Path $out 'LiveBehavior.exe'
 & $csc /nologo /noconfig /target:exe /platform:x64 "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Runtime.Serialization.dll /reference:System.Xml.dll /reference:System.Data.dll /reference:System.Web.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/reference:$repo\Pal98Timer\lib\System.Web.Script.Serialization.dll" $sources *> (Join-Path $out 'build.log')
 if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $out 'build.log'); throw 'Live test build failed' }

@@ -13,6 +13,7 @@ internal static partial class LiveBehavior
 {
     static async Task ConnectivityRecoveryTests(string root)
     {
+        await GameLaunchRecovery(root);
         foreach (bool manual in new[] { true, false }) {
             var wire = new Transport(); int reads = 0; bool fail = true;
             using (var game = Process.GetCurrentProcess()) {
@@ -71,6 +72,36 @@ internal static partial class LiveBehavior
         await unapproved.CloseAsync();
     }
 
+    static async Task GameLaunchRecovery(string root)
+    {
+        var wire = new Transport { UpdateStatus = 503 };
+        using (var game = Process.GetCurrentProcess())
+        using (var client = new CompetitionClient(new CompetitionStorage(Path.Combine(root, "restart-only"), () => "fixture-launch"),
+            wire, new Auth(), true, readGameSettings: p => new CompetitionSettings { Enabled = true, Server = "https://fixture.invalid" })) {
+            await Until(() => client.DeviceIdentityReady, "launch test initialized");
+            client.ObserveTarget(game.Id, 1);
+            await Until(() => client.StatusCaption == " [连接失败]", "first launch records one failed heartbeat");
+            int updates = wire.Updates, devices = wire.Devices;
+            wire.UpdateStatus = 200;
+            await Task.Delay(5500);
+            client.ObserveTarget(0, 2);
+            await Task.Delay(300);
+            client.ObserveTarget(game.Id, 3);
+            await Task.Delay(600);
+            Check(wire.Updates == updates && wire.Devices == devices && client.StatusCaption == " [连接失败]",
+                "elapsed backoff, a process gap, and reattaching the same process cannot reconnect");
+            var start = new ProcessStartInfo(game.MainModule.FileName, "--launch-test-child") {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true };
+            using (var next = Process.Start(start)) {
+                try {
+                    client.ObserveTarget(next.Id, 4);
+                    await Until(() => client.StatusCaption.StartsWith(" [已连接:"), "new process reconnects without any UI action");
+                    Check(wire.Updates == updates + 1 && wire.Sessions == 1, "one acknowledged retry reuses the live session");
+                    await Until(() => wire.Updates > updates + 1, "healthy connection continues its periodic heartbeat");
+                } finally { next.StandardInput.Close(); next.WaitForExit(3000); }
+            }
+        }
+    }
     // Real production HttpClient against an isolated loopback peer. The fake
     // protocol responder is used only at the server end; no external requests.
     sealed class LoopbackPeer : IDisposable

@@ -26,6 +26,7 @@ $sources += Join-Path $repo 'Pal98Timer\SdlpalBridge.cs'
 $sources += Join-Path $repo 'PalTimerOnline\GeshiConfigurationInitialization.cs'
 $sources += Join-Path $shared 'PalUserData.cs'
 $sources += Join-Path $PSScriptRoot 'geshi_http_host.cs'
+$sources += Join-Path $PSScriptRoot 'CompetitionClientTestControls.cs'
 $exe = Join-Path $out 'GeshiHttpProbe.exe'
 & $csc /nologo /noconfig /target:exe /platform:x64 "/out:$exe" /reference:System.dll /reference:System.Core.dll /reference:System.Runtime.Serialization.dll /reference:System.Xml.dll /reference:System.Web.dll /reference:System.Security.dll /reference:System.Net.Http.dll "/reference:$repo\Pal98Timer\lib\System.Web.Script.Serialization.dll" $sources *> (Join-Path $out 'build.log')
 if ($LASTEXITCODE) { throw "Host build failed: $out/build.log" }

@@ -41,7 +41,7 @@ namespace Pal98Timer
         private DateTimeOffset started;
         private DateTime nextRegister, nextQuery;
         private bool registrationRejected, beganHere;
-        private string registrationFailure = "无法连接联机服务器，正在后台重试";
+        private string registrationFailure = "无法连接联机服务器";
         private int registrationStatus;
         private bool serverSupportsV2;
         private bool serverSupportsWealth;
@@ -62,6 +62,10 @@ namespace Pal98Timer
         private readonly string timerVersion;
         private long requestedTarget;
         private Process ownedTarget;
+        private int launchProcessId;
+        private long launchCreatedAt, serverRetryNotBeforeTick;
+        private volatile bool waitingForGameRestart;
+        private bool scoresAvailableWithoutLive;
         internal CompetitionClient(CompetitionStorage storage = null, ICompetitionTransport transport = null, ICompetitionAuth authentication = null, bool gameManaged = false, Func<Process, CompetitionSettings> readGameSettings = null, string timerVersion = null, Func<Process, CompetitionGameResolution> resolveGame = null)
         {
             this.storage = storage ?? new CompetitionStorage();
@@ -69,7 +73,8 @@ namespace Pal98Timer
             this.authentication = authentication ?? new NativeCompetitionAuth();
             this.gameManaged = gameManaged;
             this.resolveGame = resolveGame ?? (readGameSettings == null ? CompetitionGameSettings.Resolve :
-                new Func<Process, CompetitionGameResolution>(p => new CompetitionGameResolution { Settings = readGameSettings(p) }));
+                new Func<Process, CompetitionGameResolution>(p => new CompetitionGameResolution { Settings = readGameSettings(p),
+                    ProcessId = p.Id, CreatedAt = p.StartTime.ToUniversalTime().ToFileTimeUtc() }));
             this.timerVersion = timerVersion ?? System.Reflection.Assembly.GetEntryAssembly().GetName().Version.ToString(4);
             worker = Task.Run((Func<Task>)Loop);
         }
@@ -133,8 +138,10 @@ namespace Pal98Timer
                 // settings or discard the current run's immutable evidence.
                 if (error.Length == 0) {
                     next.CopyAppearance(settings);
-                    if (ApplyConfiguration(next, null, epoch))
+                    if (ApplyConfiguration(next, null, epoch)) {
+                        ObserveLaunch(resolved);
                         InstallIdentityTarget(resolved, epoch, targetRequest);
+                    }
                     else error = "联机设置未能保存，请检查本机记录目录的访问权限。";
                 }
                 if (epoch == Interlocked.Read(ref gameGeneration)) {
@@ -147,6 +154,29 @@ namespace Pal98Timer
                     }
                 }
             });
+        }
+        private void ObserveLaunch(CompetitionGameResolution game)
+        {
+            if (game.ProcessId <= 0 || game.CreatedAt <= 0 ||
+                (game.ProcessId == launchProcessId && game.CreatedAt == launchCreatedAt)) return;
+            launchProcessId = game.ProcessId;
+            launchCreatedAt = game.CreatedAt;
+            nextLiveDueTick = 0;
+            if (!waitingForGameRestart) return;
+            waitingForGameRestart = false;
+            scoresAvailableWithoutLive = false;
+            registrationRejected = false; registeredKey = ""; nextRegister = DateTime.MinValue;
+            approvals.Clear();
+            RetryLiveConnection();
+            clockWarning = null;
+            liveConnection = new CompetitionLiveConnection { Id = liveConnection.Id };
+        }
+        private bool ConnectionAttemptAllowed => !waitingForGameRestart && Stopwatch.GetTimestamp() >= serverRetryNotBeforeTick;
+        private void HonorServerRetryAfter(CompetitionHttpResult response)
+        {
+            if (gameManaged && response.RetryAfterSeconds > 0)
+                serverRetryNotBeforeTick = Math.Max(serverRetryNotBeforeTick,
+                    Stopwatch.GetTimestamp() + Stopwatch.Frequency * Math.Min(86400, response.RetryAfterSeconds));
         }
         internal void ConfigureAppearance(CompetitionSettings requested, string replacementSecret = null)
         {
@@ -265,6 +295,7 @@ namespace Pal98Timer
                 lock (publication)
                 {
                     if (gameEpoch.HasValue && gameEpoch != Interlocked.Read(ref gameGeneration)) return false;
+                    if (settings.Server != copy.Server) serverRetryNotBeforeTick = 0;
                     settings = copy; credential = preparedCredential;
                     if (boardChanged) {
                         Interlocked.Increment(ref querySerial); nextQuery = DateTime.MinValue;
@@ -285,27 +316,13 @@ namespace Pal98Timer
                 registeredKey = ""; registrationRejected = false; nextRegister = DateTime.MinValue;
                 serverSupportsWealth = false;
                 serverSupportsV2 = serverSupportsRunStatistics = serverSupportsRestartTime = serverSupportsMaintenance = serverSupportsContentEffects = serverSupportsOriginalChallenges = serverSupportsMaintenanceLive = false;
-                registrationStatus = 0; registrationFailure = "无法连接联机服务器，正在后台重试";
+                registrationStatus = 0; registrationFailure = "无法连接联机服务器";
                 if (replacementSecret != null) storage.LogNetwork("device-credential-replaced", 0);
                 approvals.Clear(); candidates.Clear(); activationText = "仅本地保存";
                 ResetLiveConnection();
                 contextToken = ""; current = null; contextSettings = null; route = null; contextRunId = null; nextQuery = DateTime.MinValue;
                 SetStatus(copy.Enabled ? "已启用；从下一轮完整计时开始自动上传" : "联机未开启");
                 return true;
-        }
-        internal void Retry()
-        {
-            commands.Enqueue(() => {
-                registrationRejected = false; nextRegister = DateTime.MinValue; registeredKey = ""; nextQuery = DateTime.MinValue;
-                registrationStatus = 0; registrationFailure = "无法连接联机服务器，正在后台重试";
-                approvals.Clear();
-                candidates.Clear();
-                RetryLiveConnection();
-                if (gameManaged && observedGame != null && !readingGameSettings && gameSettingsError.Length != 0)
-                    ObserveGameCore(observedGame, Interlocked.Read(ref requestedTarget), true);
-                foreach (var record in pending.Where(p => !p.LocalRejected)) { record.Rejected = false; record.NextAttemptUtc = DateTime.MinValue; storage.SavePending(record); }
-                storage.LogNetwork("manual-retry", 0);
-            });
         }
         private void SetStatus(string status, bool stale = false, CompetitionReply reply = null, string node = null)
         {
@@ -354,26 +371,12 @@ namespace Pal98Timer
                             ObserveGameCore(observedGame, Interlocked.Read(ref requestedTarget), true);
                         var update = Interlocked.Exchange(ref latest, null);
                         if (update != null) ProcessObservation(update);
-                        if (enabled && settings.Enabled)
-                        {
-                            if (credential == null) credential = storage.Credential(settings.Server);
-                            PrepareLocalIdentitySync();
-                            if (await EnsureRegistered().ConfigureAwait(false))
-                            {
-                                var identity = authentication.Identity();
-                                bool approved = identity != null && await Approved(settings, identity.key_id, identity.timer_exe_sha256, true).ConfigureAwait(false);
-                                if (identity != null && !approved)
-                                    await RegisterBuildCandidate(settings, identity).ConfigureAwait(false);
-                                await PumpLive(identity, approved).ConfigureAwait(false);
-                                await UploadOne().ConfigureAwait(false);
-                                await QueryLatest().ConfigureAwait(false);
-                            }
-                            else LiveFailure(registrationFailure, registrationStatus, registrationRejected);
-                        }
+                        if (enabled && settings.Enabled && Stopwatch.GetTimestamp() >= serverRetryNotBeforeTick)
+                            await ServiceConnection().ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) { }
                     catch {
-                        LiveFailure("联机后台处理失败，正在自动重试；本地计时不受影响。", 0, true);
+                        LiveFailure("联机后台处理失败，本地计时继续。", 0, true);
                         storage.LogNetwork("background-retry", 0);
                     }
                     await Task.Delay(250, stop.Token).ConfigureAwait(false);
@@ -386,6 +389,28 @@ namespace Pal98Timer
                 DrainCompletions();
                 ownedTarget?.Dispose(); ownedTarget = null;
                 transport.Dispose();
+            }
+        }
+        private async Task ServiceConnection()
+        {
+            if (waitingForGameRestart && !scoresAvailableWithoutLive) return;
+            if (credential == null) credential = storage.Credential(settings.Server);
+            PrepareLocalIdentitySync();
+            if (!await EnsureRegistered().ConfigureAwait(false)) {
+                LiveFailure(registrationFailure, registrationStatus, registrationRejected);
+                return;
+            }
+            if (!waitingForGameRestart) {
+                var identity = authentication.Identity();
+                bool approved = identity != null && await Approved(settings, identity.key_id, identity.timer_exe_sha256, true).ConfigureAwait(false);
+                if (identity != null && !approved && ConnectionAttemptAllowed)
+                    await RegisterBuildCandidate(settings, identity).ConfigureAwait(false);
+                await PumpLive(identity, approved).ConfigureAwait(false);
+            }
+            // Older servers can authorize scores and standings without a live protocol.
+            if (enabled && (ConnectionAttemptAllowed || scoresAvailableWithoutLive)) {
+                await UploadOne().ConfigureAwait(false);
+                await QueryLatest().ConfigureAwait(false);
             }
         }
         private void ProcessObservation(CompetitionObservation observation)
@@ -510,11 +535,12 @@ namespace Pal98Timer
                 return true;
             }
             registrationRejected = !response.Retryable && !response.Success;
+            HonorServerRetryAfter(response);
             registrationStatus = response.Status;
             registrationFailure = response.Status == 401
-                ? "设备凭据被服务器拒绝（HTTP 401）；请保存主办方重置后的凭据，再点后台重试。"
+                ? "设备凭据被服务器拒绝（HTTP 401），请保存主办方重置后的凭据。"
                 : response.Status == 403 ? "服务器拒绝设备注册（HTTP 403）；请联系主办方检查设备权限。"
-                : "无法连接联机服务器，正在后台重试";
+                : "无法连接联机服务器";
             nextRegister = DateTime.UtcNow.AddSeconds(Math.Max(30, response.RetryAfterSeconds));
             storage.LogNetwork("device-register-retry", response.Status);
             return false;
@@ -543,7 +569,13 @@ namespace Pal98Timer
                             approval.NextCheck = DateTime.UtcNow.AddMinutes(5); accepted = true; }
                     } catch { }
                 }
-                if (!accepted) storage.LogNetwork("activation-check-failed", response.Status);
+                if (!accepted) {
+                    if (currentBuild && gameManaged) {
+                        HonorServerRetryAfter(response);
+                        LiveFailure("无法核对服务器的构建批准状态。", response.Status, true);
+                    }
+                    storage.LogNetwork("activation-check-failed", response.Status);
+                }
             }
             if (currentBuild && approval.Approved.HasValue)
                 activationText = approval.Approved.Value ? "联机上传：已激活" : "未激活，仅本地保存";
