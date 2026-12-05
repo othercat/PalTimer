@@ -477,6 +477,7 @@ internal static partial class LiveBehavior
         await client.CloseAsync();
     }
     static int Main(string[] args) {
+        if (args.Length == 1 && args[0] == "--launch-test-child") { Console.ReadLine(); return 0; }
         try { Directory.CreateDirectory(args[0]); NoReviewChallengeTests(args[0]).GetAwaiter().GetResult(); Run(args[0]).GetAwaiter().GetResult(); Console.WriteLine("PASS live total="+checks); return 0; }
         catch(Exception error) { Console.Error.WriteLine(error); return 1; }
     }

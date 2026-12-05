@@ -12,6 +12,7 @@ $csc = & $vswhere -latest -products '*' -version '[18.0,19.0)' -find 'MSBuild\**
 if (!$csc) { throw 'VS 2026 Roslyn not found' }
 $sources = @('RankingConfiguration.cs','GameplayIdentity.cs','CompetitionProtocol.cs','CompetitionStorage.cs','CompetitionTransport.cs','CompetitionAuth.cs','CompetitionBuildRegistration.cs','CompetitionClient.cs','CompetitionGameSettings.cs','CompetitionPlayerIdentity.cs','LocalPlayerIdentity.cs','IdentityBehaviorSnapshot.cs','CompetitionWindows.cs') | ForEach-Object { $component = Join-Path $repo ('PalTimerOnline\' + $_); if (Test-Path -LiteralPath $component) { $component } else { Join-Path $repo ('Pal98Timer\' + $_) } }
 $sources += Join-Path $PSScriptRoot 'competition_behavior.cs'
+$sources += Join-Path $PSScriptRoot 'CompetitionClientTestControls.cs'
 $sources += Join-Path $PSScriptRoot 'final_statistics_online_behavior.cs'
 $sources += Join-Path $PSScriptRoot 'original_challenge_online_behavior.cs'
 $sources += Join-Path $PSScriptRoot 'identity_behavior.cs'

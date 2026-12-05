@@ -147,10 +147,11 @@ namespace Pal98Timer
         internal string StatusDetail
         {
             get {
-                if (gameSettingsError.Length != 0) return gameSettingsError + "；将自动重读，也可点击后台重试。本地计时不受影响。";
+                if (gameSettingsError.Length != 0) return gameSettingsError + " 配置将自动重读，本地计时继续。";
                 if (readingGameSettings) return "正在后台读取当前游戏的联机设置，本地计时不受影响。";
                 if (gameManaged && observedGame == null && liveConnection.Id.Length == 0) return "等待当前内核识别游戏，再读取游戏目录的联机设置。";
-                if (liveConnection.Failed && ClockWarning == null) return liveConnection.Detail + "\n" + ActivationText + "\n云 ID 存读档使用独立的激活和连接流程。";
+                if (liveConnection.Failed && ClockWarning == null) return liveConnection.Detail +
+                    (waitingForGameRestart ? " 下次启动游戏时重试。" : "") + "\n" + ActivationText + "\n云 ID 存读档使用独立的激活和连接流程。";
                 return LiveDetail + "\n" + ActivationText + "\n云 ID 存读档使用独立的激活和连接流程。";
             }
         }
@@ -195,14 +196,19 @@ namespace Pal98Timer
             nextLiveChallengeProbeTick = 0;
             if (liveSession == null) liveConnection = new CompetitionLiveConnection { Id = liveConnection.Id };
         }
-        private void LiveFailure(string detail, int status, bool force = false)
+        private void LiveFailure(string detail, int status, bool force = false, bool scoresAvailable = false)
         {
+            if (gameManaged) {
+                waitingForGameRestart = true;
+                scoresAvailableWithoutLive = scoresAvailable;
+            }
             ClearWealth();
             var old = liveConnection;
             liveConnection = new CompetitionLiveConnection { Id = old.Id, AckTick = force ? 0 : old.AckTick, Failed = true, Detail = detail, CompatibilityMode = old.CompatibilityMode };
         }
         private void LiveRetry(CompetitionHttpResult response, string detail)
         {
+            HonorServerRetryAfter(response);
             ClearWealth();
             liveFailures = Math.Min(8, liveFailures + 1);
             int delay = liveFailures == 1 ? 5 : liveFailures == 2 ? 10 : liveFailures == 3 ? 20 : liveFailures == 4 ? 30 : 60;
@@ -238,7 +244,7 @@ namespace Pal98Timer
                 (duration.Hours > 0 ? duration.Hours + "小时" : "") +
                 (duration.Minutes > 0 ? duration.Minutes + "分" : "") + duration.Seconds + "秒";
             SetLiveTimeWarning("本机时间比服务器" + (offset > 0 ? "慢" : "快") + "约 " + amount + "，实时联机认证无法通过。\r\n" +
-                "请打开 Windows“日期和时间”，开启“自动设置时间”，点击“立即同步”。校时后会自动重连；本地计时继续。", true);
+                "请打开 Windows“日期和时间”，开启“自动设置时间”，点击“立即同步”。本地计时继续，校时后重启游戏即可重连。", true);
             return true;
         }
         private void SetLiveTimeWarning(string message, bool confirmedClockSkew)
@@ -252,7 +258,7 @@ namespace Pal98Timer
             bool explained = ExplainLiveClockFailure(response, challenge);
             if (!explained) SetLiveTimeWarning("联机握手的有效时间校验未通过，认证已停止。暂时无法确认是本机时间、服务器时间还是响应延迟造成。\r\n" +
                 "请打开 Windows“日期和时间”，核对日期、时间和时区，然后点击“立即同步”。若校时后仍出现，请向管理员提供 network.log。\r\n" +
-                "计时器会自动重试；本地计时继续。", false);
+                "下次启动游戏时重试，本地计时继续。", false);
             storage.LogNetwork(explained ? "live-clock-skew" : "live-challenge-time-invalid", response.Status);
             LiveRetry(response, clockWarning.Message);
         }
@@ -270,7 +276,7 @@ namespace Pal98Timer
             if (challenge == null || challenge.protocol != LiveProtocol || challenge.scope != CompetitionProtocol.Scope || challenge.server_origin != cfg.Server ||
                 challenge.hwid != credential.Hwid || challenge.key_id != identity.key_id || challenge.timer_exe_sha256 != identity.timer_exe_sha256 ||
                 challenge.instance_id != liveInstanceId || !LiveUuid(challenge.challenge_id) || !CompetitionProtocol.Digest(challenge.nonce))
-            { LiveRetry(response, "实时联机握手失败，正在后台重试"); return false; }
+            { LiveRetry(response, "实时联机握手失败。"); return false; }
             if (challenge.expires_at <= now || challenge.expires_at > now + 180) {
                 ReportLiveTimeFailure(response, challenge);
                 return false;
@@ -290,7 +296,7 @@ namespace Pal98Timer
             if (session == null || session.protocol != LiveProtocol || session.scope != CompetitionProtocol.Scope || session.server_origin != cfg.Server ||
                 !LiveUuid(session.session_id) || !CompetitionProtocol.Digest(session.session_token) || session.public_id == null ||
                 !Regex.IsMatch(session.public_id, "^[1-9][0-9]{0,17}$") || session.heartbeat_seconds != 5 || session.offline_seconds != 20)
-            { LiveRetry(response, "实时联机会话未建立，正在后台重试"); return false; }
+            { LiveRetry(response, "实时联机会话未建立。"); return false; }
             liveSession = session;
             liveConnection = new CompetitionLiveConnection { Id = session.public_id, Detail = "等待服务器确认本次心跳" };
             return true;
@@ -407,10 +413,10 @@ namespace Pal98Timer
         }
         private async Task PumpLive(CompetitionAuthIdentity identity, bool approved)
         {
-            if (Stopwatch.GetTimestamp() < nextLiveAttemptTick) return;
-            if (identity == null) { LiveFailure("配套认证组件不可用；本地计时照常", 0, true); return; }
-            if (!approved) { LiveFailure("当前构建尚未获服务器批准；本地计时和参考查询照常", 0, true); return; }
-            if (serverLiveProtocol != LiveProtocol) { LiveFailure("服务器尚未支持实时联机，请管理员更新服务器", 0, true); return; }
+            if (!ConnectionAttemptAllowed || Stopwatch.GetTimestamp() < nextLiveAttemptTick) return;
+            if (identity == null) { LiveFailure("配套认证组件不可用；本地计时照常", 0, true, scoresAvailable: true); return; }
+            if (!approved) { LiveFailure("当前构建尚未获服务器批准；本地计时和参考查询照常", 0, true, scoresAvailable: true); return; }
+            if (serverLiveProtocol != LiveProtocol) { LiveFailure("服务器尚未支持实时联机，请管理员更新服务器", 0, true, scoresAvailable: true); return; }
             long epoch = Interlocked.Read(ref generation);
             var cfg = settings;
             if (liveSession == null && !await OpenLiveSession(cfg, identity, epoch).ConfigureAwait(false)) return;
@@ -454,7 +460,7 @@ namespace Pal98Timer
             try { if (response.Success) ack = CompetitionProtocol.Json().Deserialize<CompetitionLiveAck>(response.Body); } catch { }
             if (ack == null || ack.protocol != LiveProtocol || ack.scope != CompetitionProtocol.Scope || ack.server_origin != cfg.Server ||
                 ack.session_id != session.session_id || ack.public_id != session.public_id || ack.sequence != sequence)
-            { LiveRetry(response, "实时心跳未获确认，正在后台重连"); return; }
+            { LiveRetry(response, "实时心跳未获确认。"); return; }
             WealthChannel.Publish(wealthLocal,ack.wealth_balance,(Stopwatch.GetTimestamp()-wealthSent)*1000/Stopwatch.Frequency);
             liveFailures = 0; nextLiveAttemptTick = 0;
             nextLiveDueTick = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;

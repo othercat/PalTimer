@@ -630,7 +630,7 @@ internal static partial class CompetitionBehavior
         var store = Store("managed"); var previous = Config(); previous.OverlayFont = "宋体"; previous.OverlayFontSize = 18; previous.OverlayAlignment = "right";
         store.SaveSettings(previous);
         var fake = new Fake(); int reads = 0; bool readOnCallerStack = false, readOnWorker = false, previousEndpointDisabled = false;
-        var gameA = new Process(); var gameB = new Process();
+        var gameA = Process.GetCurrentProcess(); var gameB = Process.GetCurrentProcess();
         CompetitionClient client = null;
         client = new CompetitionClient(store, fake, new FakeAuth(), true, process => {
             Interlocked.Increment(ref reads); readOnCallerStack |= insideObserveGame; readOnWorker = Thread.CurrentThread.IsThreadPoolThread;
@@ -669,7 +669,7 @@ internal static partial class CompetitionBehavior
             if (failRead) throw new InvalidDataException("fixture lock version mismatch");
             return parsed.Copy();
         });
-        using (var failedGame = new Process()) using (var recoveredGame = new Process()) {
+        using (var failedGame = Process.GetCurrentProcess()) using (var recoveredGame = Process.GetCurrentProcess()) {
             client.ObserveGame(failedGame);
             await Until(() => client.GameSettingsError.Contains("fixture lock version mismatch"), "configuration read rejection is visible in settings");
             Check(!client.Enabled && fake.Registers == 0 && client.LiveCaption == "", "invalid lock never grants network authority or adds title feedback");
@@ -688,7 +688,7 @@ internal static partial class CompetitionBehavior
 
         fake = new Fake(); store = Store("managed-exit");
         client = new CompetitionClient(store, fake, new FakeAuth(), true, process => parsed.Copy());
-        using (var game = new Process()) {
+        using (var game = Process.GetCurrentProcess()) {
             client.ObserveGame(game); await Until(() => client.Enabled && fake.Registers > 0, "managed completion destination loaded");
             client.Publish(Observation("managed-exit", 0)); client.Publish(Observation("managed-exit", 2)); client.ObserveGame(null);
             await Until(() => fake.Posts == 1, "PAL exit preserves accepted completion upload");
@@ -889,7 +889,7 @@ internal static partial class CompetitionBehavior
         Check(fake.Registers == 0 && !client.Enabled, "saving credential offline grants no network permission");
         await client.CloseAsync();
         client = new CompetitionClient(store, fake, new FakeAuth(), true, p => cfg.Copy());
-        using (var game = new Process()) {
+        using (var game = Process.GetCurrentProcess()) {
             client.ObserveGame(game);
             await Until(() => fake.AuthChecks > 0, "restart uses saved credential for authorized game registration");
             Check(fake.RejectedRegistrations == 0, "offline replacement does not revert to old credential");

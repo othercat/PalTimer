@@ -93,10 +93,10 @@ namespace Pal98Timer
             layout.Controls.Add(new Label { Text = "更换设备凭据", AutoSize = true }, 0, 10); layout.Controls.Add(secret, 1, 10);
             AddNote(layout, 11, "通常留空；仅主办方重置后填写并保存。未启动游戏也可保存到当前服务器，凭据仅保存在本机。", 645);
             var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
-            var save = new Button { Text = "保存显示设置", AutoSize = true }; var retry = new Button { Text = "后台重试", AutoSize = true };
+            var save = new Button { Text = "保存显示设置", AutoSize = true };
             var copy = copyDeviceId = new Button { Name = "btnCopyOnlineDeviceId", Text = "复制设备标识", AutoSize = true, Enabled = false }; var folder = new Button { Text = "打开本机记录", AutoSize = true };
             var reset = new Button { Text = "重置遮罩位置", AutoSize = true };
-            buttons.Controls.AddRange(new Control[] { save, retry, copy, folder, reset }); layout.Controls.Add(buttons, 0, 12); layout.SetColumnSpan(buttons, 2);
+            buttons.Controls.AddRange(new Control[] { save, copy, folder, reset }); layout.Controls.Add(buttons, 0, 12); layout.SetColumnSpan(buttons, 2);
             status = AddNote(layout, 13, "", 645); activation = AddNote(layout, 14, "", 645);
             board = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210 };
             board.Items.AddRange(new object[] { "综合榜节点参考", "硬核榜节点参考" }); board.SelectedIndex = cfg.ReferenceBoard == "hardcore" ? 1 : 0;
@@ -117,7 +117,6 @@ namespace Pal98Timer
                 } catch (Exception ex) { status.Text = ex.Message; }
             };
             reset.Click += delegate { var next = client.Settings; next.OverlayLeft = next.OverlayTop = null; next.OverlayWidth = 555; next.OverlayHeight = 330; client.ConfigureAppearance(next); };
-            retry.Click += delegate { client.Retry(); };
             copy.Click += delegate { try { if (client.View.Hwid.Length > 0) Clipboard.SetText(client.View.Hwid); } catch { status.Text = "剪贴板暂不可用。"; } };
             folder.Click += delegate { try { Process.Start(new ProcessStartInfo(client.DataDirectory) { UseShellExecute = true }); } catch { status.Text = "本机记录目录尚未创建。"; } };
             refresh = new Timer { Interval = 1000 }; refresh.Tick += delegate { UpdateStatus(); }; refresh.Start(); UpdateStatus();
