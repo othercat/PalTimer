@@ -676,9 +676,18 @@ namespace Pal98Timer
         public override string GetSecondWatch() => idleTimer.ToFullString();
         internal string GameplayDisplayName
         {
-            get { lock (gate) return activeStoryMod ? "余杭首富" : SdlpalBridge.ProfileName(activeProfile) + (freshSnapshot && observer.Snapshot?.wuqiang == true ? (observer.Snapshot.wuqiangPlus ? "（甄吴强）" : "（吴强）") : "") +
-                (freshSnapshot && observer.Snapshot?.monsterRush == true ? "（突脸）" : "") +
-                (freshSnapshot && observer.Snapshot?.invisibleMonsters == true ? "（隐形）" : ""); }
+            get
+            {
+                lock (gate)
+                {
+                    string name = SdlpalBridge.ProfileName(activeProfile);
+                    if (activeStoryMod)
+                        return SdlpalBridge.IsDream22Profile(activeProfile) ? "余杭首富（" + name + "）" : "余杭首富";
+                    return name + (freshSnapshot && observer.Snapshot?.wuqiang == true ? (observer.Snapshot.wuqiangPlus ? "（甄吴强）" : "（吴强）") : "") +
+                        (freshSnapshot && observer.Snapshot?.monsterRush == true ? "（突脸）" : "") +
+                        (freshSnapshot && observer.Snapshot?.invisibleMonsters == true ? "（隐形）" : "");
+                }
+            }
         }
         internal string ReleaseSuffix
         {
