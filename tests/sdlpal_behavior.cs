@@ -87,6 +87,7 @@ internal static partial class SdlpalBehavior
         var state=value as SdlpalSnapshot;
         if(state==null) return serializer.Serialize(value);
         var fields=serializer.Deserialize<Dictionary<string,object>>(serializer.Serialize(state));
+        if (!state.storyFlightRoute.HasValue) fields.Remove("storyFlightRoute");
         if (!state.deathRedScreenCount.HasValue) fields.Remove("deathRedScreenCount");
         string[] names={"gameplayRuleId","gameplayRuleRevision","gameplayRuleSha256"};
         if(state.gameplayRuleId==null&&state.gameplayRuleRevision==null&&state.gameplayRuleSha256==null)
@@ -603,6 +604,12 @@ internal static partial class SdlpalBehavior
             {
                 var window=typeof(System.Windows.Forms.Control).GetField("window",BindingFlags.NonPublic|BindingFlags.Instance);window.SetValue(form,window.GetValue(controlState));
                 var core=new SdlpalGeshi(form);Call(core,"InitCheckPoints");core.LoadPlugins();
+                // The overlay consumes the BL/BR values rendered by the main window tick.
+                Func<Dx9OverlaySnapshot> renderOverlay = () => {
+                    form.DisplayedPluginLeft = core.GetPluginResult(TimerPluginBase.TimerPlugin.EPluginPosition.BL);
+                    form.DisplayedPluginRight = core.GetPluginResult(TimerPluginBase.TimerPlugin.EPluginPosition.BR);
+                    return (Dx9OverlaySnapshot)Call(core,"OverlaySnapshot");
+                };
                 var bridge=new SdlpalBridge();bridge.Attach(Process.GetProcessById(engine.Process.Id));Set(core,"bridge",bridge);
                 engine.State.diagnostic=false;engine.Publish();Call(core,"OnTick");engine.State.started=true;engine.State.cash=12345;engine.State.inventory=new[]{new SdlpalInventory{slot=0,id=585,amount=4}};
                 engine.State.catalog[585].name="音乐播放器";engine.Publish();Call(core,"OnTick");
@@ -617,10 +624,10 @@ internal static partial class SdlpalBehavior
                     Thread.CurrentThread.CurrentUICulture=new System.Globalization.CultureInfo(culture);
                     Call(core,"PublishItemPlugins");
                     Check(core.GetPluginResult(TimerPluginBase.TimerPlugin.EPluginPosition.BL).Contains("音乐播放器×4") &&
-                        ((Dx9OverlaySnapshot)Call(core,"OverlaySnapshot")).FooterText.Contains("音乐播放器") &&
+                        renderOverlay().FooterText.Contains("音乐播放器") &&
                         (string)Call(core,"T","隔世追兇 銅錢鏢")=="隔世追凶 铜钱镖",culture+" keeps dedicated recognition and OBS simplified");
                 } } finally {Thread.CurrentThread.CurrentCulture=oldCulture;Thread.CurrentThread.CurrentUICulture=oldUiCulture;}
-                var overlay=(Dx9OverlaySnapshot)Call(core,"OverlaySnapshot");
+                var overlay=renderOverlay();
                 Check(overlay.FooterText.Contains("钱12345")&&overlay.FooterText.Contains("音乐播放器×4"),"OBS wrapping footer includes both Fujia and selected item output");
                 Check(overlay.TimelineFirst.HasValue&&overlay.TimelineSecond.HasValue&&!overlay.TimelineThird.HasValue&&overlay.IdentityLine.Contains("云ID:")&&overlay.IdentityLine.Contains("连接ID:"),"dedicated OBS reserves third timeline position for cloud and connection identities");
                 Check(core.GetGameVersion()=="隔世追凶-简单"&&overlay.TimingModeLabel=="隔世追凶-简单"&&!overlay.State.Contains("SDLPAL")&&!overlay.FooterText.Contains("SDLPAL"),"timer and overlay display gameplay name without engine branding");
@@ -639,7 +646,7 @@ internal static partial class SdlpalBehavior
                 Check(core.GetPluginResult(TimerPluginBase.TimerPlugin.EPluginPosition.BL).Contains("×6(+2)"),"live MMF update advances selected-item net change");
                 core.RebaseItems();Check(!core.GetPluginResult(TimerPluginBase.TimerPlugin.EPluginPosition.BL).Contains("(+2)"),"manual observation baseline does not reset timer");
                 config=core.ItemSettings;config.OnlyOwned=false;config.FujiaEnabled=false;config.WatchEnabled=false;core.ApplyItemSettings(config);
-                payload=GForm.BuildCloudPayload(core,false,2);overlay=(Dx9OverlaySnapshot)Call(core,"OverlaySnapshot");
+                payload=GForm.BuildCloudPayload(core,false,2);overlay=renderOverlay();
                 Check(core.GetPluginResult(TimerPluginBase.TimerPlugin.EPluginPosition.BR)==""&&payload.Plugins["BR"]==""&&payload.Plugins["BL"]==""&&!overlay.FooterText.Contains("音乐播放器"),"disabling plugins explicitly clears main/OBS/cloud outputs");
                 var persisted=SdlpalItemSettings.Load();
                 Check(!persisted.FujiaEnabled&&!persisted.WatchEnabled&&!persisted.OnlyOwned&&persisted.WatchedIds.SequenceEqual(new[]{585,61})&&File.Exists(TimerUserSettings.GetPath(SdlpalItemSettings.FileName)+".previous"),"watch settings persist with previous configuration backup");
@@ -1482,22 +1489,20 @@ internal static partial class SdlpalBehavior
             var rules = SdlpalSplitRule.Defaults(profile); SdlpalSplitRule.Validate(rules);
             Check(rules.Length == 18 && SdlpalBridge.SupportedProfile(profile), "independent Geshi identity with shared eighteen-node route: " + profile);
             Check(SdlpalSplitRule.Identity(rules)==SdlpalSplitRule.Identity(SdlpalGeshiRoutes.Create()),"other Geshi profiles retain their pre-r106 node semantics");
-            var firstBoss=rules.Single(r=>r.Id=="geshi-qian-wutong");
-            var fight = new SdlpalBattleEvent{scene=86,team=382,enemies=new[]{579},result=3};
-            Check(firstBoss.Matches(fight), "Geshi audited Qian Wutong victory");
-            fight.result = 1; Check(!firstBoss.Matches(fight), "Geshi defeat cannot split");
-            fight.result = 3; fight.team = 381; Check(!firstBoss.Matches(fight), "another team cannot split Geshi");
-            var state = Snapshot(); state.profile = profile; state.started = false;
+            var redGhost=rules.Single(r=>r.Id=="geshi-red-ghost");
+            var fight = new SdlpalBattleEvent{scene=59,team=27,enemies=new[]{473},result=3};
+            Check(redGhost.Matches(fight), "Geshi audited red ghost victory");
+            fight.result = 1; Check(!redGhost.Matches(fight), "Geshi defeat cannot split");
+            fight.result = 3; fight.team = 26; Check(!redGhost.Matches(fight), "another team cannot split Geshi");
+            var state = Snapshot(); state.profile = profile; state.storyFacts=EmptyR132Facts();
             var observer = new SdlpalRunObserver(); observer.Observe(Clone(state),rules);
             state.started = true; observer.Observe(Clone(state),rules);
-            state.battleEvents = new[]{new SdlpalBattleEvent{seq=1,epoch=1,scene=86,team=382,enemies=new[]{579},result=3}};
+            state.completed = true;
+            state.battleEvents = new[]{new SdlpalBattleEvent{seq=1,epoch=1,scene=154,team=307,enemies=new[]{541},result=3}};
             observer.Observe(Clone(state),rules);
-            Check(!observer.Reached.Contains(rules.Last().Id), "early Geshi boss victory is not the final node");
-            state.completed = true; observer.Observe(Clone(state),rules);
-            Check(!observer.Reached.Contains(rules.Last().Id), "ending flag cannot replace requested underworld victory");
-            state.battleEvents = new[]{state.battleEvents[0],new SdlpalBattleEvent{seq=2,epoch=1,scene=154,team=307,enemies=new[]{541},result=3}};
-            observer.Observe(Clone(state),rules);
-            Check(observer.Reached.Contains(rules.Last().Id), "exact underworld Geshi victory completes the shared route");
+            Check(!observer.Reached.Contains(rules.Last().Id), "last Geshi battle still waits for its ending screen");
+            state.storyFacts.endingShown=true; observer.Observe(Clone(state),rules);
+            Check(observer.Reached.Contains(rules.Last().Id), "actual Geshi ending completes its route");
             var facts = state.RankingFacts();
             Check(facts["profile"] == profile && facts["family"] == "sdlpal-geshi", "Geshi difficulty keeps independent ranking identity");
         }
@@ -1583,6 +1588,12 @@ internal static partial class SdlpalBehavior
                     Check(core.ActiveProfile==engine.State.profile&&previous!=core.ActiveBestPath&&core.GetGameVersion().Contains("梦时空"),"actual core isolates Dreamspace PB and display");
                     previous=core.ActiveBestPath;engine.State.profile="dream22-puppet100-v1";engine.Publish();Call(core,"OnTick");
                     Check(core.ActiveProfile==engine.State.profile&&previous!=core.ActiveBestPath&&core.CheckPoints.Count==21&&core.GetGameVersion().Contains("傀儡100%"),"actual core selects Dream 2.2 puppet route and separate PB");
+                    string puppetBest = core.ActiveBestPath;
+                    engine.State.profile="dream22-visible2017-v1";engine.Publish();Call(core,"OnTick");
+                    Check(core.ActiveProfile == engine.State.profile && core.GetGameVersion().Contains("显血版（2017）") &&
+                          core.ActiveBestPath != puppetBest && core.CheckPoints.Count == 21, "2017 visible edition selects its own PB and Dream route");
+                    engine.State.profile="dream22-puppet100-v1";engine.Publish();Call(core,"OnTick");
+                    Check(core.ActiveBestPath == puppetBest, "switching back restores the original puppet PB");
                     engine.State.profile="geshi-easy-v1";engine.Publish();Call(core,"OnTick");
                     Check(core.CheckPoints.Count==2&&core.GetGameVersion().Contains("隔世"),"switch back preserves explicitly configured legacy Geshi user route");
                 } finally {core.Unload();}

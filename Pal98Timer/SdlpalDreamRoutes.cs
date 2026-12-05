@@ -13,7 +13,7 @@ namespace Pal98Timer
         {
             if (SdlpalClassicRoutes.Supports(profile)) return SdlpalClassicRoutes.ForProfile(profile);
             if (SdlpalExpandedRoutes.Supports(profile)) return SdlpalExpandedRoutes.ForProfile(profile);
-            if (profile != "dream22-puppet100-v1" && profile != "dream222-normal-v1" && profile != "dream222-hard-v1" && profile != "dreamspace39x-hard-v1" && profile != "dreamspace35-v1")
+            if (!SdlpalBridge.IsDream22Profile(profile) && profile != "dream222-normal-v1" && profile != "dream222-hard-v1" && profile != "dreamspace39x-hard-v1" && profile != "dreamspace35-v1")
                 throw new ArgumentException("Unknown Dream profile");
             var caiyi = Battle("dream-caiyi", "过彩依", 39, 468, 108); caiyi.Kind = "battle-end";
             var bloodDragon = Battle("dream-blood-dragon", "过血角青龙", 386, 572, 295);
