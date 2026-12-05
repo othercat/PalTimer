@@ -89,6 +89,7 @@ namespace Pal98Timer
         public bool storyMod01 { get; set; }
         public int storyModRevision { get; set; }
         public bool storyModAfterBaiyue { get; set; }
+        public bool? storyFlightRoute { get; set; }
         public string challengeConfigSha256 { get; set; }
         public bool returnLinger { get; set; }
         public bool monsterRush { get; set; }
@@ -296,7 +297,7 @@ namespace Pal98Timer
                 if(reader.Depth==2 && (parent=="storyFacts" || parent=="ma35") && !(parent=="storyFacts"?storyFields:maFields).Add(name))
                     throw new InvalidDataException("真实剧情事实含重复字段");
                 if (reader.Depth != 1 && !(reader.Depth == 2 && parent == "identity")) continue;
-                foreach (string key in new[] { "gameplayRuleId", "gameplayRuleRevision", "gameplayRuleSha256", "identity", "schema", "storyMod01", "storyModRevision", "storyModAfterBaiyue", "prebattleSlotResidue", "storyFacts", "ma35", "profileCompletion" })
+                foreach (string key in new[] { "gameplayRuleId", "gameplayRuleRevision", "gameplayRuleSha256", "identity", "schema", "storyMod01", "storyModRevision", "storyModAfterBaiyue", "storyFlightRoute", "prebattleSlotResidue", "storyFacts", "ma35", "profileCompletion" })
                     if (name.Equals(key, StringComparison.OrdinalIgnoreCase) && name != key)
                         throw new InvalidDataException("公式身份字段大小写不规范");
                 if (!(reader.Depth == 1 ? root : inner).Add(name))
@@ -310,6 +311,8 @@ namespace Pal98Timer
         private static void ValidateStoryModFields(Dictionary<string, object> fields, SdlpalSnapshot value)
         {
             object mode, revision, nested, after;
+            if (fields.TryGetValue("storyFlightRoute", out var route) && !(route is bool))
+                throw new InvalidDataException("Invalid sword-flight route flag");
             bool present = fields.TryGetValue("storyMod01", out mode);
             bool hasRevision = fields.TryGetValue("storyModRevision", out revision);
             var identity = fields.TryGetValue("identity", out nested) ? nested as Dictionary<string, object> : null;
