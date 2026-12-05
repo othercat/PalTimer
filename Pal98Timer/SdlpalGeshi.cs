@@ -59,6 +59,17 @@ namespace Pal98Timer
             result.Add(new SdlpalSplitRule { Id = "story-mod01-yuhang-richest", Name = "余杭首富", Kind = "completion" });
             return result.ToArray();
         }
+        internal static SdlpalSplitRule[] FlightRoute(SdlpalSplitRule[] configured, bool? learned, string profile)
+        {
+            if (learned != false) return configured; // Older bridges always ran the extended route.
+            if (profile.StartsWith("geshi-", StringComparison.Ordinal) || profile == "tianqi20-v1")
+                return Defaults(profile);
+            int cut = Array.FindIndex(configured, r => r.Kind == "story-baiyue");
+            if (cut < 0) return configured;
+            return configured.Take(cut).Concat(new[] { new SdlpalSplitRule {
+                Id = "story-mod01-native-ending", Name = "通关", Kind = "completion"
+            } }).ToArray();
+        }
         internal static void ValidateStoryRoute(SdlpalSplitRule[] rules)
         {
             Validate(rules);
@@ -294,6 +305,8 @@ namespace Pal98Timer
         private string activeProfile = "geshi-easy-v1";
         internal string ActiveProfile => activeProfile;
         private bool activeStoryMod;
+        private bool? activeFlightRoute;
+        private SdlpalSplitRule[] configuredRules;
         private string RulesFile => activeStoryMod ? "sdlpal_" + activeProfile + "_storymod01-v3_splits.json" : activeProfile == "geshi-easy-v1" ? "sdlpal_geshi_splits.json" : "sdlpal_" + activeProfile + "_splits.json";
         private string OverlayLayout => activeStoryMod ? "sdlpal_" + activeProfile + "_storymod01-v3_overlay_layout" : activeProfile == "geshi-easy-v1" ? "sdlpal_geshi_overlay_layout" : "sdlpal_" + activeProfile + "_overlay_layout";
         private readonly object gate = new object();
@@ -398,6 +411,8 @@ namespace Pal98Timer
                     }
                 }
                 catch (Exception ex) { warning = "节点配置无效，保留默认节点：" + ex.Message; rules = SdlpalSplitRule.Defaults(activeProfile, activeStoryMod); }
+                configuredRules = rules;
+                if (activeStoryMod) rules = SdlpalSplitRule.FlightRoute(configuredRules, activeFlightRoute, activeProfile);
                 LoadBest(); _CurrentStep = -1; CheckPoints = new List<CheckPoint>();
                 foreach (var rule in rules)
                 {
@@ -406,6 +421,42 @@ namespace Pal98Timer
                     CheckPoints.Add(new CheckPoint(CheckPoints.Count, best) { Check = () => observer.Reached.Contains(id) });
                 }
             }
+        }
+        private void UpdateFlightRoute(bool? learned)
+        {
+            if (!activeStoryMod || learned == activeFlightRoute) return;
+            activeFlightRoute = learned;
+            var next = SdlpalSplitRule.FlightRoute(configuredRules, learned, activeProfile);
+            int shared = 0;
+            while (shared < rules.Length && shared < next.Length && rules[shared].Id == next[shared].Id) ++shared;
+            if (shared == rules.Length && shared == next.Length) return;
+            foreach (var old in rules.Skip(shared)) observer.Reached.Remove(old.Id);
+            CheckPoints.RemoveRange(shared, CheckPoints.Count - shared);
+            if (_CurrentStep > shared) _CurrentStep = shared;
+            foreach (var rule in next.Skip(shared))
+            {
+                var id = rule.Id;
+                var best = GetBest(id);
+                if (string.IsNullOrEmpty(best.NickName)) best.NickName = T(rule.Name);
+                CheckPoints.Add(new CheckPoint(CheckPoints.Count, best) { Check = () => observer.Reached.Contains(id) });
+            }
+            rules = next;
+            if (form != null && form.IsHandleCreated) form.BeginInvoke(new Action(() => {
+                lock (gate) if (!unloaded) BindTimelineRows();
+            }));
+        }
+        private void BindTimelineRows()
+        {
+            var renderer = form.rr;
+            if (renderer == null) return;
+            renderer.ClearAllItem();
+            renderer.ItemIdx = -1;
+            foreach (var point in CheckPoints) {
+                var row = renderer.AddItem(point.GetNickName(), point.Best);
+                point.SetUIItem(row);
+                row.Cur = point.Current; row.Status = point.Status;
+            }
+            renderer.ItemIdx = CurrentStep;
         }
         public override void RefreshBestReference()
         {
@@ -536,6 +587,7 @@ namespace Pal98Timer
                     if (observer.Started)
                         TimerUserSettings.WriteText("sdlpal-previous-" + activeProfile + "-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff") + ".json", GetRStr(), new UTF8Encoding(false));
                     activeProfile = snapshot.profile; activeStoryMod = snapshot.storyMod01;
+                    activeFlightRoute = snapshot.storyFlightRoute;
                     Reset(); InitCheckPoints();
                     try { itemSettings = SdlpalItemSettings.Load(activeProfile); }
                     catch (Exception ex) { itemSettings = new SdlpalItemSettings(); warning = "当前内容物品配置无效：" + ex.Message; }
@@ -549,24 +601,12 @@ namespace Pal98Timer
                             var nextLayout = Dx9OverlaySettings.LoadLayout(newOverlayLayout);
                             overlayHotkey = nextLayout.ToggleHotkey;
                             overlay?.SwitchLayout(nextLayout, value => Dx9OverlaySettings.SaveLayout(value, newOverlayLayout));
-                            var renderer = form.rr;
-                            if (renderer == null) return;
-                            renderer.ClearAllItem();
-                            // A tick may already have advanced the new route before
-                            // this UI callback runs. Rebind its values and state,
-                            // including when the old and new indices are identical.
-                            renderer.ItemIdx = -1;
-                            foreach (var point in CheckPoints) {
-                                var item = renderer.AddItem(point.GetNickName(), point.Best);
-                                point.SetUIItem(item);
-                                item.Cur = point.Current;
-                                item.Status = point.Status;
-                            }
-                            renderer.ItemIdx = CurrentStep;
+                            BindTimelineRows();
                         }
                     }));
                 }
                 freshSnapshot = true;
+                UpdateFlightRoute(snapshot.storyFlightRoute);
                 observer.Observe(snapshot, rules);
                 items.Observe(snapshot); PublishItemPlugins();
                 if (bestCategory != BestCategory)
@@ -587,7 +627,14 @@ namespace Pal98Timer
                 bool countBattle = snapshot.started && snapshot.battle.active && !snapshot.completed && !busyRelay &&
                     CurrentStep < CheckPoints.Count && (!form.IsBattlePauseNoTimer || running);
                 if (countBattle) battleTimer.Start(); else battleTimer.Stop();
-                if (running)
+                if (activeStoryMod && snapshot.storyFlightRoute == false && snapshot.started && snapshot.completed && CheckPoints.Count != 0)
+                {
+                    if (CurrentStep < CheckPoints.Count - 1) Jump(CheckPoints.Count - 1);
+                    observer.Reached.Add(rules.Last().Id);
+                    if (CurrentStep < CheckPoints.Count) Checking();
+                    MT.Stop(); idleTimer.Stop(); status = "已通关";
+                }
+                else if (running)
                 {
                     idleTimer.Stop(); StartAndCheckMainTimer();
                     if (CurrentStep >= CheckPoints.Count) status = "已通关";
@@ -978,7 +1025,7 @@ namespace Pal98Timer
         private void EditRules()
         {
             string profile; bool storyMod; SdlpalSplitRule[] initialRules; SdlpalSnapshot snapshot;
-            lock (gate) { profile = activeProfile; storyMod = activeStoryMod; initialRules = rules; snapshot = observer.Snapshot; }
+            lock (gate) { profile = activeProfile; storyMod = activeStoryMod; initialRules = configuredRules ?? rules; snapshot = observer.Snapshot; }
             using (var dialog = new SdlpalRulesForm(initialRules, snapshot, profile, storyMod))
                 if (dialog.ShowDialog(form) == DialogResult.OK && form.Confirm("保存新节点并重置计时器？"))
                 {
@@ -1006,7 +1053,7 @@ namespace Pal98Timer
         {
             Text = "SDLPAL 自动节点（当前内容，按表格顺序）"; Font = new Font("Microsoft YaHei UI", 9F);
             AutoScaleMode = AutoScaleMode.Dpi; Width = 1040; Height = 560; MinimumSize = new Size(850, 420); StartPosition = FormStartPosition.CenterParent;
-            var help = new Label { Text = "隔世追凶默认在全剧终首次显示时停表，其他内容使用各自的通关节点，余杭首富以庆祝画面为终点。点击恢复默认后保存，可切换到当前内容的默认路线。", Dock = DockStyle.Top, Height = 46, Padding = new Padding(8) };
+            var help = new Label { Text = "隔世追凶默认在全剧终首次显示时停表，其他内容使用各自的通关节点，余杭首富在取得御剑剑诀后启用后续节点，未学会时在正常结局停表。点击恢复默认后保存，可切换到当前内容的默认路线。", Dock = DockStyle.Top, Height = 46, Padding = new Padding(8) };
             string[] names = { "Id", "Name", "Kind", "Team", "Scene", "Enemy", "X", "Y", "Radius", "Music", "Item", "Scenes", "Alternatives", "ReturnScene", "Event", "EventState", "Fact" }, captions = { "稳定 ID", "显示名称", "规则类型", "敌队 ID", "场景 ID", "敌人物件 ID", "视口 X", "视口 Y", "范围格数", "音乐 ID", "物品 ID", "场景集合", "可选入口 JSON", "返回场景", "事件 ID", "事件状态", "真实事实 ID" };
             for (int i = 0; i < names.Length; i++) grid.Columns.Add(names[i], captions[i]);
             grid.Columns[0].FillWeight = 190; grid.Columns[1].FillWeight = 120; grid.RowTemplate.Height = 28;
