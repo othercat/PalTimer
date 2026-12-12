@@ -12,7 +12,7 @@ static class UnifiedProductBehavior
     static void Check(bool ok, string message) { if (!ok) throw new Exception(message); checks++; Console.WriteLine("PASS " + message); }
     static object Route(Type type, string profile, string id)
     {
-        var rules = (Array)type.GetMethod("Defaults", F, null, new[] {typeof(string)}, null).Invoke(null, new object[] {profile});
+        var rules = (Array)type.GetMethod("Defaults", F, null, new[] {typeof(string), typeof(bool)}, null).Invoke(null, new object[] {profile, false});
         return rules.Cast<object>().Single(r => (string)type.GetProperty("Id").GetValue(r) == id);
     }
     static bool Matches(object rule, Type eventType, int team, int scene, int result, int enemy)
@@ -28,7 +28,7 @@ static class UnifiedProductBehavior
     {
         try {
             var product = Assembly.LoadFrom(args[0]);
-            Check(product.GetName().Version.ToString() == "3.38.6.6", "unified EXE version");
+            Check(product.GetName().Version.ToString() == "3.38.6.24", "unified EXE version");
             var cores = (List<string>)product.GetType("Pal98Timer.TimerCore").GetMethod("GetAllCores", F).Invoke(null, null);
             foreach (string name in new[] {"Pal98Dx9Automatic", "Pal98Dx9Fast800", "Pal98Dx9Fast800Speed", "SdlpalGeshi"})
                 Check(cores.Contains(name), "shared product enumerates " + name);
@@ -40,7 +40,7 @@ static class UnifiedProductBehavior
             var actualRoutes = new Dictionary<string, object>();
             foreach (string profile in profiles) {
                 Check((bool)bridge.GetMethod("SupportedProfile", F).Invoke(null, new object[] {profile}), "frozen EXE supports " + profile);
-                object rules = ruleType.GetMethod("Defaults", F, null, new[] {typeof(string)}, null).Invoke(null, new object[] {profile});
+                object rules = ruleType.GetMethod("Defaults", F, null, new[] {typeof(string), typeof(bool)}, null).Invoke(null, new object[] {profile, false});
                 actualRoutes.Add(profile, rules);
                 ruleType.GetMethod("Validate", F).Invoke(null, new[] {rules});
                 Check(((Array)rules).Length > 1, "frozen EXE contains route for " + profile);
@@ -48,7 +48,7 @@ static class UnifiedProductBehavior
                 {
                     var nodes=((Array)rules).Cast<object>().ToArray();
                     Check(nodes.Length==18&&(int?)ruleType.GetProperty("Scene").GetValue(nodes[11])==106&&
-                        (string)ruleType.GetProperty("Kind").GetValue(nodes[17])=="battle-finish", "frozen Geshi defaults include confirmed cave and exact final battle: "+profile);
+                        (string)ruleType.GetProperty("Kind").GetValue(nodes[17])=="ending-shown", "frozen Geshi defaults include confirmed cave and ending: "+profile);
                 }
             }
             var battleType = product.GetType("Pal98Timer.SdlpalBattleEvent");
@@ -79,7 +79,7 @@ static class UnifiedProductBehavior
             }
             Check(product.GetType("Pal98Timer.OriginalChallengeIdentity") != null, "original challenge identity remains in the same EXE");
             var online = Assembly.LoadFrom(args[1]);
-            Check(online.GetName().Version.ToString() == "1.0.2.5", "unified Online version");
+            Check(online.GetName().Version.ToString() == "1.0.2.18", "unified Online version");
             Check(online.GetType("Pal98.Challenges.ChallengeRelayContract") != null, "frozen Online uses generic challenge relay");
             if(args.Length>2)
             {
