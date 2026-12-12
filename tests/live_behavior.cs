@@ -49,6 +49,9 @@ internal static partial class LiveBehavior
         internal bool LastHasRanking;
         internal int UnsupportedFields;
         internal bool RejectOriginalFacts;
+        internal bool RejectSdlFacts;
+        internal int SdlRejections;
+        internal long LastRejectedSequence;
         internal int OriginalRejections, ChallengeReads, ChallengeReadStatus = 200;
         internal object ChallengeRequiresApproval = false;
         internal string ChallengeRevision = "1", ChallengeHash = new string('7',64);
@@ -109,6 +112,10 @@ internal static partial class LiveBehavior
                     var request = json.Deserialize<Request>(body); Last = request; Interlocked.Increment(ref Updates);
                     var gate = Gate; if (gate != null) await gate.Task;
                     if (UpdateStatus != 200) return new CompetitionHttpResult { Status = UpdateStatus };
+                    if (RejectSdlFacts && GameplayIdentity.IsSdlFamily(request.observation.maintenance_ranking?.Value("family"))) {
+                        SdlRejections++; LastRejectedSequence = request.sequence;
+                        return new CompetitionHttpResult { Status = 422, LiveInvalidRequest = true };
+                    }
                     if (RejectOriginalFacts && request.observation.maintenance_ranking?.Value("challenge.id") != null) {
                         OriginalRejections++; return new CompetitionHttpResult { Status = 422 };
                     }
@@ -478,7 +485,7 @@ internal static partial class LiveBehavior
     }
     static int Main(string[] args) {
         if (args.Length == 1 && args[0] == "--launch-test-child") { Console.ReadLine(); return 0; }
-        try { Directory.CreateDirectory(args[0]); NoReviewChallengeTests(args[0]).GetAwaiter().GetResult(); Run(args[0]).GetAwaiter().GetResult(); Console.WriteLine("PASS live total="+checks); return 0; }
+        try { Directory.CreateDirectory(args[0]); SdlCompatibilityTests(args[0]).GetAwaiter().GetResult(); NoReviewChallengeTests(args[0]).GetAwaiter().GetResult(); Run(args[0]).GetAwaiter().GetResult(); Console.WriteLine("PASS live total="+checks); return 0; }
         catch(Exception error) { Console.Error.WriteLine(error); return 1; }
     }
 }
