@@ -283,6 +283,24 @@ namespace KeyChanger
             KeyStat[ori] = 0;
             _hasmodify = 100;
         }
+        internal static int PhysicalSource(int vk, int scan, int flags, Dictionary<int, int> bindings)
+        {
+            // No NumLock: the centre keypad key becomes VK_CLEAR. Prefer an
+            // explicit binding in that mode, then accept a legacy binding from the other mode.
+            if ((flags & 1) == 0 && scan == 0x4c && (vk == 12 || vk == 101) && !bindings.ContainsKey(vk))
+            {
+                int alternate = vk == 12 ? 101 : 12;
+                if (bindings.ContainsKey(alternate)) return alternate;
+            }
+            return vk;
+        }
+
+        internal static int InjectionFlags(int target, int flags)
+        {
+            // A missing E0 turns a synthetic arrow into a keypad scan in DirectInput.
+            return target >= (int)Keys.Left && target <= (int)Keys.Down ? flags | 1 : flags;
+        }
+
         public void OnKeyPress(KeyboardLib.HookStruct hookStruct, out bool handle)
         {
             handle = false; //预设不拦截任何键 
@@ -296,6 +314,8 @@ namespace KeyChanger
                 }
                 return; // Visualization only: never swallow or inject input.
             }
+            // Never pass our injected arrow back through the mapping table.
+            if ((hookStruct.flags & 0x10) != 0 && hookStruct.vkCode >= 37 && hookStruct.vkCode <= 40) return;
             int flag = 0;
             if (hookStruct.flags >= 128)
             {
@@ -315,6 +335,7 @@ namespace KeyChanger
             {
                 if (kc.IsEnable)
                 {
+                    c = PhysicalSource(c, hookStruct.scanCode, hookStruct.flags, kc.KeyMap);
                     if (kc.KeyMap.ContainsKey(c))
                     {
                         int v = kc.KeyMap[c];
@@ -327,7 +348,7 @@ namespace KeyChanger
                             Pull(c, v);
                         }
                         handle = true;
-                        injectKey(v, flag);
+                        injectKey(v, InjectionFlags(v, flag));
                     }
                     else
                     {

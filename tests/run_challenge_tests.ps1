@@ -7,8 +7,8 @@ New-Item -ItemType Directory -Path $out | Out-Null
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $csc = & $vswhere -latest -products '*' -version '[18.0,19.0)' -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $repo 'PalTimerOnline') -Filter '*.cs' | Where-Object Name -ne 'AssemblyInfo.cs' | ForEach-Object FullName)
-$sources += @('SdlpalBridge.cs','RankingConfiguration.cs') | ForEach-Object { Join-Path $repo ('Pal98Timer\' + $_) }
-$sources += @('ChallengeRelayContract.cs','ChallengeJsonSyntax.cs') | ForEach-Object { Join-Path $PalSharedSourceRoot $_ }
+$sources += @('SdlpalBridge.cs','RankingConfiguration.cs','RunStatistics.cs','EffectiveChallengeConfiguration.cs','R132RuleSettings.cs') | ForEach-Object { Join-Path $repo ('Pal98Timer\' + $_) }
+$sources += @('ChallengeRelayContract.cs','ChallengeJsonSyntax.cs','OriginalChallengeRuntimeContract.cs','PalUserData.cs') | ForEach-Object { Join-Path $PalSharedSourceRoot $_ }
 $sources += Join-Path $PSScriptRoot 'challenge_behavior.cs'
 $sources += Join-Path $PSScriptRoot 'original_challenge_behavior.cs'
 $sources += Join-Path $PSScriptRoot 'challenge_v1_consumer_fixture.cs'
