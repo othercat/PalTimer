@@ -85,6 +85,20 @@ internal static class HardcoreBehavior
         Check(Verified(run) && run.CaptureCompetition().requested && run.CaptureCompetition().run_verified &&
             run.CaptureCompetition().rules_version==5, "nostalgia retains hardcore wire evidence");
         Check(!run.CaptureDisplay().Status.Contains("断开"),"nostalgia does not display device counters");
+        // In-process P keeps its session and tool monitor. The modal may
+        // change focus, but it must never synthesize a helper ticket.
+        for (uint n=0;n<20;n++) {
+            var modal=create(); U32(modal,28,5);U32(modal,40,7);U32(modal,44,8);U64(modal,56,101+2*n);
+            var back=create(); U64(back,56,102+2*n);
+            run.Observe(Decode(modal),true,observedRuntimeIdentity:"same-pinned-run");
+            run.Observe(Decode(back),true,observedRuntimeIdentity:"same-pinned-run");
+            Check(Verified(run) && !run.RestartPending && run.Restarts==0 &&
+                run.CaptureCompetition().rules_version==5,"in-process P holds run evidence without a process handoff");
+        }
+        var changed=create(); U64(changed,56,201); Text(changed,72,new string('c',64));
+        run.Observe(Decode(changed),true,observedRuntimeIdentity:"same-pinned-run");
+        run.Observe(Decode(create()),true,observedRuntimeIdentity:"same-pinned-run");
+        Check(!Verified(run),"title return never restores invalidated configuration evidence");
         foreach(Action<byte[]> bad in new Action<byte[]>[]{b=>U32(b,12,0x01070202),b=>U32(b,36,1),
             b=>U16(b,64,1),b=>Text(b,137,new string('b',64)),b=>Text(b,202,"device"),b=>U32(b,48,1),
             b=>{U32(b,28,1);U32(b,44,11);Text(b,458,"confirm");}}) {

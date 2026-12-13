@@ -29,7 +29,7 @@ namespace Pal98Timer
     {
         internal string Id = "", Detail = "正在连接联机服务器";
         internal long AckTick;
-        internal bool Failed, CompatibilityMode, ChallengeCompatibility;
+        internal bool Failed, CompatibilityMode, ChallengeCompatibility, SdlCompatibility;
         internal string Caption(bool enabled, long now)
         {
             if (!enabled) return "";
@@ -168,6 +168,7 @@ namespace Pal98Timer
                         (state.CompatibilityMode ? "（基础兼容）" : " + " + CompetitionProtocol.RestartTimeFeature) +
                         "；成绩协议 " + (serverSupportsV2 ? CompetitionProtocol.OnlineV2 : CompetitionProtocol.Online + "（新成绩保留本地待服务器升级）") +
                         (state.CompatibilityMode ? "；服务器未声明重启耗时扩展，重启耗时仍保留本地，兼容上传不含此字段" : "；支持重启耗时上传，是否计入排名由服务器决定") +
+                        (state.SdlCompatibility ? "\n服务器暂不支持本版完整信息。已同步基础计时和分段，暂不提供实时分榜和财富对比。完整成绩资料保留。" : "") +
                         (state.ChallengeCompatibility ? "\n免审挑战实时连接兼容中：当前仅同步计时状态，不声明挑战榜单资格；完整挑战成绩证据保持原样，资格仍由服务器审核。" : "");
                 return caption + (state.Id.Length == 0 ? "" : " · 联机 ID：" + state.Id) + " · " +
                     (state.AckTick > 0 && !state.Failed ? "心跳已过期，正在后台重连" : state.Detail);
@@ -408,6 +409,7 @@ namespace Pal98Timer
             // Only this detached wire copy changes. Do not relabel the run as an
             // ordinary challenge, forge approval, or rewrite signed/local evidence.
             observation.Remove("maintenance_ranking");
+            observation.Remove("wealth_balance");
             observation["configuration_id"] = null;
             observation["custom_competition_id"] = null;
         }
@@ -434,21 +436,33 @@ namespace Pal98Timer
             if (snapshot.wealth_balance==null) wireObservation.Remove("wealth_balance");
             if (!includeRestartTime) wireObservation.Remove("restart_ms");
             if (!serverSupportsMaintenance || snapshot.release_revision == null) wireObservation.Remove("release_revision");
-            if (snapshot.maintenance_ranking?.Value("config.schema") == null && (snapshot.maintenance_ranking == null || (GameplayIdentity.IsSdlFamily(snapshot.maintenance_ranking.Value("family"))
-                ? !serverSupportsMaintenanceLive : !serverSupportsOriginalChallenges))) wireObservation.Remove("maintenance_ranking");
+            // CaptureLiveObservation has already validated the SDL ranking. This
+            // applies to every profile known to the client, including future ones.
+            var ranking = snapshot.maintenance_ranking;
+            bool sdl = ranking?.covered == true && ranking.configuration_id == snapshot.configuration_id &&
+                GameplayIdentity.IsSdlFamily(ranking.Value("family"));
+            if (ranking == null || !sdl && ranking.Value("config.schema") == null && !serverSupportsOriginalChallenges)
+                wireObservation.Remove("maintenance_ranking");
+            bool cached = snapshot.configuration_id == liveChallengeCompatibilityId && Stopwatch.GetTimestamp() < nextLiveChallengeProbeTick;
+            // Only historical observations without effective configuration evidence
+            // can use a neutral heartbeat. Keep the full facts even on old servers.
+            bool legacySdl = sdl && ranking.Value("config.schema") == null;
+            bool sdlCompatibility = legacySdl && (!serverSupportsMaintenanceLive || cached);
             bool challengeCompatibility = OriginalChallengeObservation(snapshot) &&
-                snapshot.maintenance_ranking.Value("config.schema") == null &&
-                snapshot.configuration_id == liveChallengeCompatibilityId && Stopwatch.GetTimestamp() < nextLiveChallengeProbeTick;
-            if (challengeCompatibility) { RemoveLiveChallengeClaim(wireObservation); compare = null; }
+                ranking.Value("config.schema") == null && cached;
+            if (sdlCompatibility || challengeCompatibility) { RemoveLiveChallengeClaim(wireObservation); compare = null; }
             string body = CompetitionProtocol.Json().Serialize(new { protocol = LiveProtocol, hwid = credential.Hwid,
                 session_id = session.session_id, session_token = session.session_token, sequence, observation = wireObservation, compare });
             var identityRequest = CaptureIdentityRequest(cfg);
             var response = await transport.Send("POST", cfg.Endpoint + "/live/updates", credential.Hwid, credential.Secret, body, 3000, stop.Token).ConfigureAwait(false);
             if (!LiveCurrent(epoch, cfg.Server)) return;
-            if (!challengeCompatibility && response.Status == 422 && wireObservation.ContainsKey("maintenance_ranking") &&
-                await CanUseNoReviewLiveCompatibility(cfg, snapshot).ConfigureAwait(false)) {
+            if (response.Status == 422 && response.RetryAfterSeconds == 0 && wireObservation.ContainsKey("maintenance_ranking") &&
+                (sdl ? legacySdl && response.LiveInvalidRequest : await CanUseNoReviewLiveCompatibility(cfg, snapshot).ConfigureAwait(false))) {
                 if (!LiveCurrent(epoch, cfg.Server) || revision != Interlocked.Read(ref liveRevision) || token != Volatile.Read(ref activeToken)) return;
-                challengeCompatibility = true;
+                // One neutral heartbeat on this session, with a fresh sequence.
+                // No ranking metadata is removed from the local or signed run.
+                sdlCompatibility = sdl;
+                challengeCompatibility = !sdl;
                 RemoveLiveChallengeClaim(wireObservation); compare = null;
                 sequence = ++liveSequence;
                 body = CompetitionProtocol.Json().Serialize(new { protocol = LiveProtocol, hwid = credential.Hwid,
@@ -456,23 +470,27 @@ namespace Pal98Timer
                 response = await transport.Send("POST", cfg.Endpoint + "/live/updates", credential.Hwid, credential.Secret, body, 3000, stop.Token).ConfigureAwait(false);
                 if (!LiveCurrent(epoch, cfg.Server)) return;
             }
+            if (sdlCompatibility && (revision != Interlocked.Read(ref liveRevision) || token != Volatile.Read(ref activeToken))) {
+                nextLiveDueTick = 0;
+                return;
+            }
             CompetitionLiveAck ack = null;
             try { if (response.Success) ack = CompetitionProtocol.Json().Deserialize<CompetitionLiveAck>(response.Body); } catch { }
             if (ack == null || ack.protocol != LiveProtocol || ack.scope != CompetitionProtocol.Scope || ack.server_origin != cfg.Server ||
                 ack.session_id != session.session_id || ack.public_id != session.public_id || ack.sequence != sequence)
             { LiveRetry(response, "实时心跳未获确认。"); return; }
-            WealthChannel.Publish(wealthLocal,ack.wealth_balance,(Stopwatch.GetTimestamp()-wealthSent)*1000/Stopwatch.Frequency);
+            WealthChannel.Publish(wealthLocal,sdlCompatibility ? null : ack.wealth_balance,(Stopwatch.GetTimestamp()-wealthSent)*1000/Stopwatch.Frequency);
             liveFailures = 0; nextLiveAttemptTick = 0;
             nextLiveDueTick = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5;
-            if (challengeCompatibility) {
+            if (sdlCompatibility || challengeCompatibility) {
                 if (liveChallengeCompatibilityId != snapshot.configuration_id || Stopwatch.GetTimestamp() >= nextLiveChallengeProbeTick) {
                     liveChallengeCompatibilityId = snapshot.configuration_id;
                     nextLiveChallengeProbeTick = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 60;
-                    storage.LogNetwork("live-original-no-review-compat", response.Status);
+                    storage.LogNetwork(sdlCompatibility ? "live-sdl-compat" : "live-original-no-review-compat", response.Status);
                 }
             } else { liveChallengeCompatibilityId = null; nextLiveChallengeProbeTick = 0; }
             liveConnection = new CompetitionLiveConnection { Id = session.public_id, AckTick = Stopwatch.GetTimestamp(), Detail = "已连接", CompatibilityMode = !includeRestartTime,
-                ChallengeCompatibility = challengeCompatibility };
+                ChallengeCompatibility = challengeCompatibility, SdlCompatibility = sdlCompatibility };
             if (revision != Interlocked.Read(ref liveRevision)) { nextLiveDueTick = 0; return; }
             if (serial == Interlocked.Read(ref querySerial) && token == Volatile.Read(ref activeToken))
                 AcceptLiveStandings(ack.standings, compare, epoch, serial, token, identityRequest, response.Body);

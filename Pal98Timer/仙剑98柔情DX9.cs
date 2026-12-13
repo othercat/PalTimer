@@ -2936,8 +2936,34 @@ namespace Pal98Timer
             MaxQTJ += biw.GettedCount(0xD5);
         }
 
+        // PAL.dll signals only after a successful P return. Area alone can
+        // transiently be zero in an existing run. Only consult this event
+        // after a fresh game read, with the identity already bound by attach.
+        private static bool IsReturningToTitle(PalLiveProcessIdentity identity)
+        {
+            if (identity == null || identity.Pid <= 0 || identity.CreationTime <= 0) return false;
+            string name = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                @"Local\PAL98.ReturnToTitle.v1.{0}.{1}", identity.Pid, identity.CreationTime);
+            try
+            {
+                using (var signal = EventWaitHandle.OpenExisting(name,
+                    System.Security.AccessControl.EventWaitHandleRights.Synchronize))
+                    return signal.WaitOne(0);
+            }
+            catch (WaitHandleCannotBeOpenedException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (IOException) { return false; }
+        }
+
         private bool HasStartGame()
         {
+            if (_HasGameStart && GameObj.Area == 0 && IsReturningToTitle(attachedProcessIdentity))
+            {
+                // Reuse the same MT/ST decision as a fresh process. Preserve
+                // the run, splits, accumulated time and manual pause state.
+                _HasGameStart = false;
+                WaterSpiritPearlSplit.Detach();
+            }
             if (!_HasGameStart)
             {
                 if (GameObj.Area != 0)

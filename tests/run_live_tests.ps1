@@ -12,6 +12,7 @@ $sources += Join-Path $PSScriptRoot 'live_behavior.cs'
 $sources += Join-Path $PSScriptRoot 'CompetitionClientTestControls.cs'
 $sources += Join-Path $PSScriptRoot 'live_connectivity.cs'
 $sources += Join-Path $PSScriptRoot 'live_no_review.cs'
+$sources += Join-Path $PSScriptRoot 'live_sdl_compatibility.cs'
 $sources += @('TimingModeReader.cs', 'Dx9TimingCategory.cs', 'HObj.cs') | ForEach-Object { Join-Path $repo ('Pal98Timer\' + $_) }
 if (!$PalSharedSourceRoot) { $PalSharedSourceRoot = Join-Path $repo '..\PALDLL_DX9\shared' }
 $sources += Join-Path $PalSharedSourceRoot 'PalUserData.cs'
