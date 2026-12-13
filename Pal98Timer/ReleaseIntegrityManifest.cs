@@ -205,7 +205,11 @@ namespace Pal98Timer
         { return ApprovedPalDllVersion(size, hash); }
         internal static string ApprovedPalDllVersion(long size, string hash)
         {
-            // Owner-requested r7 identity. Player acceptance remains separate.
+            // Original r11. Local file identity is independent of server approval.
+            if (size == 2231808 && string.Equals(hash, "46779957a3b2056632d9b80b8322f7ecda70476ec0f6f71e96c41e2fedcba6a0", StringComparison.OrdinalIgnoreCase)) return "1.7.6.0";
+            // Original r10. Local file identity is independent of server approval.
+            if (size == 2228224 && string.Equals(hash, "3b0f009c01c5764d76602de4ace8aa91369ee2b757d42e5379aa246faf4cf332", StringComparison.OrdinalIgnoreCase)) return "1.7.5.0";
+            // Original r8 and r9.
             if (size == 2214912 && string.Equals(hash, "fef9a7e740b0212257d64a7438569d3dc5038a87b6db3ae65481929ea15df4e0", StringComparison.OrdinalIgnoreCase)) return "1.7.3.1";
             if (size == 2216960 && string.Equals(hash, "d4dc0ac3d6995574b973a80bc72d90b83edd01ee61159e1c4621f64e0d063b2b", StringComparison.OrdinalIgnoreCase)) return "1.7.2.9";
             // Owner-requested r6 official DLL identity; verification and gameplay acceptance stay separate.

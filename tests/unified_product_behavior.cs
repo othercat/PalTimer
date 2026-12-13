@@ -28,13 +28,13 @@ static class UnifiedProductBehavior
     {
         try {
             var product = Assembly.LoadFrom(args[0]);
-            Check(product.GetName().Version.ToString() == "3.38.6.24", "unified EXE version");
+            Check(product.GetName().Version.ToString() == "3.38.6.28", "unified EXE version");
             var cores = (List<string>)product.GetType("Pal98Timer.TimerCore").GetMethod("GetAllCores", F).Invoke(null, null);
             foreach (string name in new[] {"Pal98Dx9Automatic", "Pal98Dx9Fast800", "Pal98Dx9Fast800Speed", "SdlpalGeshi"})
                 Check(cores.Contains(name), "shared product enumerates " + name);
             Check(!cores.Contains("Hunqian167") && !cores.Contains("Dream220Visible"), "retired original story cores remain absent");
             Check(product.GetType("Pal98Timer.TournamentLockInfoReader") == null, "retired original configuration lock remains absent");
-            string[] profiles = {"pal-dos-v1","pal98-classic-v6-v1","geshi-easy-v1","dream22-puppet100-v1","dream222-normal-v1","dream222-hard-v1","dreamspace39x-hard-v1","dreamspace35-v1","dream211-v1","hunqian-branch-v1","hunqian167-easy-v1","hunqian167-hard-v1","mogai10-v1","dream211-pudu-v1","dream211-yueying-v1","tianqi20-v1","dream211-yueying-rat-v1","geshi-hard-v1","geshi-nightwolf-v1","geshi-fanmade-v1","geshi-fanmade-entertainment-v1"};
+            string[] profiles = {"pal-dos-v1","pal98-classic-v6-v1","pal98-suiji-v02-v1","dream22-visible2017-v1","dream22-suiji-v1","geshi-easy-v1","dream22-puppet100-v1","dream222-normal-v1","dream222-hard-v1","dreamspace39x-hard-v1","dreamspace35-v1","dream211-v1","hunqian-branch-v1","hunqian167-easy-v1","hunqian167-hard-v1","mogai10-v1","dream211-pudu-v1","dream211-yueying-v1","tianqi20-v1","dream211-yueying-rat-v1","geshi-hard-v1","geshi-nightwolf-v1","geshi-fanmade-v1","geshi-fanmade-entertainment-v1"};
             var bridge = product.GetType("Pal98Timer.SdlpalBridge");
             var ruleType = product.GetType("Pal98Timer.SdlpalSplitRule");
             var actualRoutes = new Dictionary<string, object>();
@@ -79,7 +79,7 @@ static class UnifiedProductBehavior
             }
             Check(product.GetType("Pal98Timer.OriginalChallengeIdentity") != null, "original challenge identity remains in the same EXE");
             var online = Assembly.LoadFrom(args[1]);
-            Check(online.GetName().Version.ToString() == "1.0.2.18", "unified Online version");
+            Check(online.GetName().Version.ToString() == "1.0.2.21", "unified Online version");
             Check(online.GetType("Pal98.Challenges.ChallengeRelayContract") != null, "frozen Online uses generic challenge relay");
             if(args.Length>2)
             {

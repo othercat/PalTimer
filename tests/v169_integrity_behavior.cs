@@ -120,8 +120,8 @@ internal static class V169IntegrityBehavior
     }
     static void Contract()
     {
-        Check(Product.GetName().Version.ToString()=="3.38.6.24","assembly version");
-        Check(FileVersionInfo.GetVersionInfo(Product.Location).FileVersion=="3.38.6.24","file version");
+        Check(Product.GetName().Version.ToString()=="3.38.6.28","assembly version");
+        Check(FileVersionInfo.GetVersionInfo(Product.Location).FileVersion=="3.38.6.28","file version");
         Check(GForm.CurrentVersion=="3.38.6","player-facing timer version");
         Check(Decode(Snapshot())!=null,"valid r10 native layout");
         Check((uint)Field(Decode(Snapshot()),"ProducerVersion")==0x0106080Au,"r10 producer identity preserved");
@@ -951,6 +951,16 @@ internal static class V169IntegrityBehavior
         Check((long)Property(r7Dll,"size")==2216960 && (string)Property(r7Dll,"sha256")=="d4dc0ac3d6995574b973a80bc72d90b83edd01ee61159e1c4621f64e0d063b2b","r7 catalog pins the final coordinate and rule overlay DLL");
         Check(Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2216960L,(string)Property(r7Dll,"sha256")) as string=="1.7.2.9","r7 exact bytes are official");
         Check(Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2216960L,new string('e',64))==null && Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2216961L,(string)Property(r7Dll,"sha256"))==null,"r7 approval rejects altered bytes and sizes");
+        var r10=embedded.Cast<object>().Single(m=>(string)Property(m,"build")=="1.7.5.0");
+        var r10Dll=((IEnumerable)Property(r10,"files")).Cast<object>().Single(f=>(string)Property(f,"path")=="PAL.dll");
+        Check((long)Property(r10Dll,"size")==2228224 && (string)Property(r10Dll,"sha256")=="3b0f009c01c5764d76602de4ace8aa91369ee2b757d42e5379aa246faf4cf332","r10 binds the exact 1.7.5 release DLL");
+        Check(Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2228224L,(string)Property(r10Dll,"sha256")) as string=="1.7.5.0","r10 exact bytes are official");
+        Check(Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2228224L,new string('e',64))==null && Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2228225L,(string)Property(r10Dll,"sha256"))==null,"r10 rejects altered bytes and wrong sizes");
+        var r11=embedded.Cast<object>().Single(m=>(string)Property(m,"build")=="1.7.6.0");
+        var r11Dll=((IEnumerable)Property(r11,"files")).Cast<object>().Single(f=>(string)Property(f,"path")=="PAL.dll");
+        Check((long)Property(r11Dll,"size")==2231808 && (string)Property(r11Dll,"sha256")=="46779957a3b2056632d9b80b8322f7ecda70476ec0f6f71e96c41e2fedcba6a0","r11 binds the exact 1.7.6 release DLL");
+        Check(Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2231808L,(string)Property(r11Dll,"sha256")) as string=="1.7.6.0","r11 exact bytes are official");
+        Check(Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2231808L,new string('e',64))==null && Static("ReleaseIntegrityManifest","ApprovedPalDllVersion",2231809L,(string)Property(r11Dll,"sha256"))==null,"r11 rejects altered bytes and wrong sizes");
         var v173=embedded.Cast<object>().Single(m=>(string)Property(m,"build")=="1.7.3.0");
         var v173Dll=((IEnumerable)Property(v173,"files")).Cast<object>().Single(f=>(string)Property(f,"path")=="PAL.dll");
         Check((long)Property(v173Dll,"size")==2206208 && (string)Property(v173Dll,"sha256")=="b67309544504a1a7223eff1324d8ac42b2ed8bc4e9b3663d645b05eb20d3a95f","v1.7.3 catalog pins the final original challenge release DLL");

@@ -365,6 +365,20 @@ internal static partial class SdlpalBehavior
                     Check(items.View.Rows.All(row=>row.ResourcePrice==actual.catalog.Single(c=>c.id==row.Id).data[1]),"item prices retain the selected content values");
                 }
                 var facts=actual.RankingFacts();
+                // The title digest above is memory-only. The online path also
+                // merges file evidence, including for the Geshi ending gate.
+                var folder = new DirectoryInfo(Path.GetDirectoryName(path));
+                string ini = Path.Combine((formulaFixture ? folder : folder.Parent).FullName,"challenge-rules.ini");
+                if (File.Exists(ini)) {
+                    var configuration = new SdlpalChallengeConfiguration();
+                    configuration.ReadFiles(Path.GetDirectoryName(ini), 1, 0, actual.profile);
+                    foreach (var pair in configuration.SnapshotFacts()) facts[pair.Key]=pair.Value;
+                    Check(facts.ContainsKey("config.schema"), "effective configuration loaded for "+actual.profile);
+                    if (actual.profile=="dream22-suiji-v1") {
+                        Check(items.View.Rows.Single(row=>row.Id==93).Name=="古法麻爷火锅","Dream 2.2 hotpot full item label");
+                        Check(facts.ContainsKey("config.slot.MaduHotpot"),"Dream 2.2 hotpot setting reaches timer evidence");
+                    }
+                }
                 Check(new RankingConfiguration {covered=true,rules=facts,configuration_id=RankingConfiguration.Digest(facts)}.Valid(new GameplayIdentity {family=SdlpalBridge.ProfileFamily(actual.profile),content_id=actual.profile,content_sha256=facts["content"],rules_sha256=RankingConfiguration.Digest(facts),fade_ms=actual.fadeCycleMs,map_speed_ticks=0,walk_frame_ms=actual.walkFrameMs,speed=actual.speed,battle_speed=actual.battleSpeed}),"actual content ranking validates");
                 var onlineType=Assembly.LoadFrom(Path.Combine(root,"PalTimerOnline.dll")).GetType("Pal98Timer.GameplayIdentity",true);
                 var onlineIdentity=SdlpalBridge.Json().GetType().GetMethods().Single(m=>m.Name=="Deserialize"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==1).MakeGenericMethod(onlineType).Invoke(SdlpalBridge.Json(),new object[]{SerializeFixture(new GameplayIdentity {family=SdlpalBridge.ProfileFamily(actual.profile),content_id=actual.profile,content_sha256=facts["content"],rules_sha256=RankingConfiguration.Digest(facts),fade_ms=actual.fadeCycleMs,map_speed_ticks=0,walk_frame_ms=actual.walkFrameMs,speed=actual.speed,battle_speed=actual.battleSpeed})});

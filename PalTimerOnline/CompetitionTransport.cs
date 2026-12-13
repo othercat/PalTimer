@@ -13,6 +13,7 @@ namespace Pal98Timer
     {
         internal int Status;
         internal bool ReceivedResponse;
+        internal bool LiveInvalidRequest;
         internal string Body = "";
         internal string ErrorDetail = "";
         internal int RetryAfterSeconds;
@@ -61,7 +62,9 @@ namespace Pal98Timer
                             result.RetryAfterSeconds = (int)Math.Max(0, Math.Min(86400, seconds));
                         }
                         // Error response bodies may echo sensitive input; never persist or display them.
-                        if (!result.Success) {
+                        bool liveValidation = result.Status == 422 && method == "POST" &&
+                            request.RequestUri.AbsolutePath == "/api/v1/timer/live/updates";
+                        if (!result.Success && !liveValidation) {
                             // Challenge downloads need actionable server diagnostics.
                             // Keep ordinary API error bodies private. Extract only the
                             // bounded detail field and redact request credentials.
@@ -69,17 +72,21 @@ namespace Pal98Timer
                                 result.ErrorDetail = await ReadChallengeError(response,secret,hwid,deadline.Token).ConfigureAwait(false);
                             return result;
                         }
-                        if (response.Content.Headers.ContentLength > 1048576) return new CompetitionHttpResult {ReceivedResponse = true};
+                        int limit = liveValidation ? 8192 : 1048576;
+                        if (response.Content.Headers.ContentLength > limit) return liveValidation ? result : new CompetitionHttpResult {ReceivedResponse = true};
                         using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         using (var buffer = new MemoryStream())
                         {
                             byte[] bytes = new byte[8192]; int count;
                             while ((count = await stream.ReadAsync(bytes, 0, bytes.Length, deadline.Token).ConfigureAwait(false)) != 0)
                             {
-                                if (buffer.Length + count > 1048576) return new CompetitionHttpResult {ReceivedResponse = true};
+                                if (buffer.Length + count > limit) return liveValidation ? result : new CompetitionHttpResult {ReceivedResponse = true};
                                 buffer.Write(bytes, 0, count);
                             }
-                            result.Body = new UTF8Encoding(false, true).GetString(buffer.ToArray());
+                            if (liveValidation)
+                                result.LiveInvalidRequest = IsLiveInvalidRequest(buffer.ToArray());
+                            else
+                                result.Body = new UTF8Encoding(false, true).GetString(buffer.ToArray());
                         }
                         return result;
                     }
@@ -87,6 +94,17 @@ namespace Pal98Timer
                 catch (Exception ex) when (ex is HttpRequestException || ex is IOException || ex is OperationCanceledException || ex is DecoderFallbackException)
                 { return new CompetitionHttpResult {ReceivedResponse = receivedResponse}; }
             }
+        }
+        // PalServer uses invalid_request for schema errors. Permission and challenge
+        // policy errors can also use 422. Never retain an echoed request or detail.
+        internal static bool IsLiveInvalidRequest(byte[] body)
+        {
+            if (body.Length > 8192) return false;
+            try {
+                var fields = Pal98.Challenges.ChallengeRelayContract.Object(new UTF8Encoding(false, true).GetString(body));
+                return fields.TryGetValue("code", out object code) && code as string == "invalid_request";
+            } catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException ||
+                ex is System.Resources.MissingManifestResourceException) { return false; }
         }
         private static async Task<string> ReadChallengeError(HttpResponseMessage response,string secret,string hwid,CancellationToken token)
         {

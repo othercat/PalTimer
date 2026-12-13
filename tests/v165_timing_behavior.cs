@@ -647,6 +647,54 @@ internal static class V165TimingBehavior
         string[] relay={"SRPG.bin","SRPG.PAL98DX9_800.bin","SRPG.PAL98DX9_800_SPEED.bin"};
         for(int i=0;i<3;++i)Check((string)Dx9.GetProperty("RelayFileName",Instance).GetValue(cores[i])==relay[i],"Relay identity preserved");
     }
+    static void Dx9ReturnToTitle()
+    {
+        var identity = Product.GetType("Pal98Timer.PalLiveProcessIdentity",true);
+        Func<long,object> bind = born => Activator.CreateInstance(identity,Instance,null,
+            new object[]{Host.Id,born,Host.MainModule.FileName},CultureInfo.InvariantCulture);
+        string name = @"Local\PAL98.ReturnToTitle.v1."+Host.Id+"."+Creation;
+        bool created;
+        using (var signal = new EventWaitHandle(false,EventResetMode.ManualReset,name,out created))
+        {
+            Check(created,"isolated title event");
+            foreach (var core in new 仙剑98柔情DX9[]{new 仙剑98柔情DX9(null),new Pal98Dx9Automatic(null),
+                new Pal98Dx9Fast800(null),new Pal98Dx9Fast800Speed(null)})
+            {
+                signal.Reset();
+                var game=(GameObject)Field(core,"GameObj");
+                var main=(PTimer)Field(core,"MT"); var idle=(PTimer)Field(core,"ST");
+                core.CheckPoints=Enumerable.Range(0,2).Select(i=>new CheckPoint(i,new CheckPointNewer{Name="title-"+i,BestTS=TimeSpan.FromSeconds(i+1)})).ToList();
+                Set(core,"_CurrentStep",1);
+                Set(core,"attachedProcessIdentity",bind(Creation));
+                Func<bool> ready=()=>(bool)Call(core,"HasStartGame");
+                Action observe=()=>Call(core,"UpdatePalRestartIdle",idle,Field(core,"_IsFirstStarted"),Field(core,"_HasGameStart"));
+                Check(!ready(),"cold launch waits"); observe(); Check(!idle.IsRunning,"no restart on first launch");
+                game.Area=82;Check(ready(),"first save enters gameplay");Set(core,"_IsFirstStarted",true);
+                main.SetTS(TimeSpan.FromSeconds(123)); main.Stop();
+                game.Area=0;Check(ready(),"zero area alone or cancelled P keeps run");
+                signal.Set();Set(core,"attachedProcessIdentity",bind(Creation-1));
+                Check(ready(),"stale process creation cannot restart the clock");
+                Set(core,"attachedProcessIdentity",bind(Creation));game.Area=82;
+                Check(ready(),"event alone cannot pause a live map");
+                for(int i=0;i<3;i++) {
+                    signal.Set();game.Area=0;
+                    Check(!ready() && !(bool)Field(core,"_HasGameStart"),"same-PID P resets only current gameplay readiness");
+                    observe();var prior=idle.CurrentTS;Thread.Sleep(16);
+                    Check(idle.IsRunning && idle.CurrentTS>prior,"title wait accumulates on restart watch");
+                    signal.Reset(); Check(!ready(),"load wait remains idle until an actual scene");
+                    Set(core,"IsPause",true);game.Area=82;
+                    Check(!ready() && (bool)Field(core,"_HasGameStart"),"F9 holds main when save becomes ready");observe();
+                    Check(!idle.IsRunning,"ready map ends idle while F9 remains active");
+                    Set(core,"IsPause",false);Check(ready(),"unpause continues the same run");
+                    Check(main.CurrentTS==TimeSpan.FromSeconds(123) && core.CurrentStep==1 && (bool)Field(core,"_IsFirstStarted"),
+                        "elapsed time, run and checkpoint preserved");
+                }
+                Set(core,"_CurrentStep",core.CheckPoints.Count);game.Area=0;signal.Set();
+                Check(!ready(),"title after finish");observe();Check(!idle.IsRunning,"no restart time after finish");
+                core.Unload();
+            }
+        }
+    }
     static void RestartIdleTiming()
     {
         foreach (TimerCore core in new TimerCore[] {new 仙剑98柔情(null), new 仙剑98柔情DX9(null), new 仙剑98柔情不欢乐模式(null), new Pal98Dx9Automatic(null)})
@@ -830,6 +878,7 @@ internal static class V165TimingBehavior
             Scenario("startup_dependencies",StartupDependencyWarnings);
             Scenario("completed_main_watch",CompletedMainWatch);
             Scenario("restart_idle_timing",RestartIdleTiming);
+            Scenario("dx9_return_to_title",Dx9ReturnToTitle);
             Scenario("presentation_completion",PresentationAndCompletion);Scenario("overlay_layout",OverlayLayout);
         }
         HObj result=new HObj();result["scenariosPassed"]=Passed;result["scenariosFailed"]=Failed;result["assertions"]=Assertions;
