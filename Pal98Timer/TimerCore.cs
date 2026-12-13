@@ -26,6 +26,52 @@ namespace Pal98Timer
     /// </summary>
     public abstract class TimerCore
     {
+        // Local display only. Never combine with MT/ST or the score payload.
+        // A deliberate pause may span P; suspend this watch while at the title.
+        private readonly Stopwatch manualWatch = new Stopwatch();
+        private volatile bool manualPause;
+        internal virtual bool InPlayableSession => MT != null && (MT.IsRunning || MT.CurrentTSOnly.Ticks > 0);
+        private bool CanCountManualPause => InPlayableSession && !_hasCallPointEnd &&
+            (CheckPoints == null || CheckPoints.Count == 0 || CurrentStep < CheckPoints.Count);
+
+        internal void ChangePause(bool paused, bool byPlayer)
+        {
+            IsUIPause = paused;
+            lock (manualWatch)
+            {
+                manualPause = paused && byPlayer && CanCountManualPause;
+                if (manualPause) manualWatch.Start();
+                else manualWatch.Stop();
+            }
+        }
+
+        private void SampleManualPause()
+        {
+            if (!manualPause) return;
+            lock (manualWatch)
+            {
+                if (!manualPause) return;
+                if (!IsUIPause || _hasCallPointEnd) manualPause = false;
+                if (manualPause && CanCountManualPause) manualWatch.Start();
+                else manualWatch.Stop();
+            }
+        }
+
+        internal TimeSpan ManualPauseDuration
+        {
+            get { lock (manualWatch) return manualWatch.Elapsed; }
+        }
+
+        internal string ManualPauseText
+        {
+            get
+            {
+                var elapsed = ManualPauseDuration;
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:00}:{1:00}:{2:00}",
+                    (long)elapsed.TotalHours, elapsed.Minutes, elapsed.Seconds);
+            }
+        }
+
         public const string ElevatedPalProcessErrorMessage = "PAL.exe是管理员权限运行，计时器需要重启用管理员权限才能运行";
 
         /// <summary>
@@ -876,7 +922,7 @@ namespace Pal98Timer
         /// </summary>
         protected void HandPause()
         {
-            form.UIPause();
+            form.TogglePauseAlias();
             SendPluginsEvent("HandPause", null);
         }
         public delegate void CurrentStepChangeDel(int currentidx);
@@ -1052,6 +1098,7 @@ namespace Pal98Timer
         protected bool competitionImportedRun;
         protected void AdvanceScoreRunSequence(bool imported = false)
         {
+            lock (manualWatch) { manualPause = false; manualWatch.Reset(); }
             competitionImportedRun = imported;
             lock (runStatisticsObservationGate) {
             runStatisticsFinishedAt = null;
@@ -1173,6 +1220,7 @@ namespace Pal98Timer
                     try
                     {
                         OnTick();
+                        SampleManualPause();
                         ObserveRunStatistics();
                         // After the local result has been fixed. A failure in diagnostics
                         // cannot prevent the next local tick, pause or reset.

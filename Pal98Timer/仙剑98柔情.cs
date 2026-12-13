@@ -34,6 +34,7 @@ namespace Pal98Timer
         private int PID = -1;
         private Process PalProcess;
         private readonly RuntimeIntegrityMonitor runtimeIntegrity = new RuntimeIntegrityMonitor();
+        internal override bool InPlayableSession => _IsFirstStarted && _HasGameStart;
         private bool _HasGameStart = false;
         private bool _IsFirstStarted = false;
         private PalLiveProcessIdentity attachedProcessIdentity;

@@ -245,6 +245,15 @@ namespace Pal98Timer
             }
         }
 
+        private bool isManualPauseChanged;
+        private string manualPause = "";
+        public void SetManualPause(string value)
+        {
+            if (manualPause == value) return;
+            manualPause = value;
+            isManualPauseChanged = true;
+        }
+
         private string OutTimer;
         private bool isOutTimerChanged = false;
         public void SetOutTimer(string val)
@@ -1193,6 +1202,7 @@ namespace Pal98Timer
         private Rectangle rcMainTimerMS = new Rectangle();
         private Rectangle rcIsC = new Rectangle();
         private Rectangle rcSubTimer = new Rectangle();
+        private Rectangle rcPauseTimer = new Rectangle();
         private Rectangle rcOutTimer = new Rectangle();
         private Rectangle rcWillClear = new Rectangle();
         private Rectangle rcDots = new Rectangle();
@@ -1230,8 +1240,9 @@ namespace Pal98Timer
                 ModifyRect(ref rcMainTimerMS, rcMainTimer.X + rcMainTimer.Width, rcMainTimer.Y, Width - 10 - rcMainTimer.Width, rcMainTimer.Height);
                 ModifyRect(ref rcIsC, -1, rcMainTimer.Y + 5, 20, rcMainTimer.Height - 10);
 
-                ModifyRect(ref rcSubTimer, 10, Height - 140, GEX.GDIMulti(Width, 0.35F), 20);
-                ModifyRect(ref rcOutTimer, rcSubTimer.X + rcSubTimer.Width, rcSubTimer.Y, Width - 2 * rcSubTimer.X - rcSubTimer.Width, rcSubTimer.Height);
+                ModifyRect(ref rcSubTimer, 10, Height - 140, GEX.GDIMulti(Width, 0.26F), 20);
+                ModifyRect(ref rcPauseTimer, rcSubTimer.Right, rcSubTimer.Y, (Width - 20 - rcSubTimer.Width) / 2, rcSubTimer.Height);
+                ModifyRect(ref rcOutTimer, rcPauseTimer.Right, rcSubTimer.Y, Width - 10 - rcPauseTimer.Right, rcSubTimer.Height);
                 ModifyRect(ref rcWillClear, 10, Height - 160, Width - 20, 20);
             }
             else
@@ -1242,8 +1253,9 @@ namespace Pal98Timer
                 ModifyRect(ref rcMainTimerMS, rcMainTimer.X + rcMainTimer.Width, rcMainTimer.Y, Width - 25 - rcMainTimer.Width, rcMainTimer.Height);
                 ModifyRect(ref rcIsC, -1, rcMainTimer.Y + 5, 20, rcMainTimer.Height - 10);
 
-                ModifyRect(ref rcSubTimer, 10, Height - 170, GEX.GDIMulti(Width, 0.35F), 26);
-                ModifyRect(ref rcOutTimer, rcSubTimer.X + rcSubTimer.Width, rcSubTimer.Y, Width - 2 * rcSubTimer.X - rcSubTimer.Width, rcSubTimer.Height);
+                ModifyRect(ref rcSubTimer, 10, Height - 170, GEX.GDIMulti(Width, 0.26F), 26);
+                ModifyRect(ref rcPauseTimer, rcSubTimer.Right, rcSubTimer.Y, (Width - 20 - rcSubTimer.Width) / 2, rcSubTimer.Height);
+                ModifyRect(ref rcOutTimer, rcPauseTimer.Right, rcSubTimer.Y, Width - 10 - rcPauseTimer.Right, rcSubTimer.Height);
                 ModifyRect(ref rcWillClear, 10, Height - 200, Width - 20, 26);
             }
 
@@ -1656,6 +1668,34 @@ namespace Pal98Timer
                         if (w < 0) w = 0;
                         if (w > 10) w = 10;
                         bb.SubTimerBorder.Width = w;
+                        IsForceRefreshAll = true;
+                    };
+                    OnEditCurrentChanged?.Invoke(CurrentEdit);
+                }
+            }
+            else if (rcPauseTimer.Contains(e.Location))
+            {
+                if (CurrentEdit == null || CurrentEdit.type != 15)
+                {
+                    CurrentEdit = new GBoardChanger { type = 15, Name = "累计暂停", Description = "开局后 F9 或暂停按钮累计的时间" };
+                    CurrentEdit.OnLeftClick = (d, color, font) => {
+                        if (color != null) bb.PauseTimerFill.Color = color(bb.PauseTimerFill.Color);
+                        IsForceRefreshAll = true;
+                    };
+                    CurrentEdit.OnRightClick = (d, color, font) => {
+                        if (color != null) bb.PauseTimerBorder.Color = color(bb.PauseTimerBorder.Color);
+                        IsForceRefreshAll = true;
+                    };
+                    CurrentEdit.OnMiddleClick = (d, color, font) => {
+                        if (font != null) resetFont(ref bb.PauseTimerFont, font(bb.PauseTimerFont));
+                        IsForceRefreshAll = true;
+                    };
+                    CurrentEdit.OnWheel = (d, color, font) => {
+                        addFontSize(ref bb.PauseTimerFont, d);
+                        IsForceRefreshAll = true;
+                    };
+                    CurrentEdit.OnCtrlWheel = (d, color, font) => {
+                        bb.PauseTimerBorder.Width = Math.Min(10, Math.Max(0, bb.PauseTimerBorder.Width + d));
                         IsForceRefreshAll = true;
                     };
                     OnEditCurrentChanged?.Invoke(CurrentEdit);
@@ -2360,6 +2400,7 @@ namespace Pal98Timer
             DrawBR(CG, ur);
             DrawMoreInfo(CG, ur);
             DrawSubTimer(CG, ur);
+            DrawPauseTimer(CG, ur);
             DrawOutTimer(CG, ur);
             DrawWillClear(CG, ur);
             DrawDots(CG, ur);
@@ -2392,6 +2433,7 @@ namespace Pal98Timer
                 (isMainTimerChanged) ||
                 (isMainTimerMSChanged) ||
                 (isMoreInfoChanged) ||
+                (isManualPauseChanged) ||
                 (isOutTimerChanged) ||
                 (isSizeChanged) ||
                 (isSubTimerChanged) ||
@@ -2419,6 +2461,7 @@ namespace Pal98Timer
             isMainTimerChanged = false;
             isMainTimerMSChanged = false;
             isMoreInfoChanged = false;
+            isManualPauseChanged = false;
             isOutTimerChanged = false;
             isSizeChanged = false;
             isSubTimerChanged = false;
@@ -2662,13 +2705,47 @@ namespace Pal98Timer
                 {
                     GEX.ClearRect(g, rcSubTimer, bg, Width, Height, bgOpacity);
                 }
-                GEX.DrawText(g, SubTimer, bb.SubTimerFont, bb.SubTimerFill, bb.SubTimerBorder, rcSubTimer, GLayout.sfNC);
+                DrawClock(g, SubTimer, bb.SubTimerFont, bb.SubTimerFill, bb.SubTimerBorder, rcSubTimer, StringAlignment.Near);
                 if (!isSizeChanged && !isBGChanged && !isBBChanged)
                 {
                     ur?.Invoke(rcSubTimer);
                 }
             }
         }
+        // The editor and live form use the same hit rectangles. Fit the
+        // glyph outline (including custom strokes) within each clock cell.
+        private static void DrawClock(Graphics g, string text, Font font, Brush fill, Pen border, Rectangle rect, StringAlignment align)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            using (var path = new GraphicsPath())
+            using (var matrix = new Matrix())
+            {
+                path.AddString(text, font.FontFamily, (int)font.Style, font.Size, Point.Empty, StringFormat.GenericTypographic);
+                var bounds = path.GetBounds();
+                float pad = border.Width / 2 + 1;
+                if (bounds.Width <= 0 || bounds.Height <= 0 || rect.Width <= pad*2 || rect.Height <= pad*2) return;
+                float scale = Math.Min(1, Math.Min((rect.Width - pad*2)/bounds.Width, (rect.Height - pad*2)/bounds.Height));
+                float room = rect.Width - bounds.Width*scale;
+                float x = align == StringAlignment.Center ? room/2 : align == StringAlignment.Far ? room-pad : pad;
+                matrix.Translate(rect.Left+x-bounds.Left*scale, rect.Top+(rect.Height-bounds.Height*scale)/2-bounds.Top*scale);
+                matrix.Scale(scale, scale);
+                path.Transform(matrix);
+                var smoothing = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                if (border.Width > 0) g.DrawPath(border, path);
+                g.FillPath(fill, path);
+                g.SmoothingMode = smoothing;
+            }
+        }
+        private void DrawPauseTimer(Graphics g, delUpdateRect ur)
+        {
+            if (!(isSizeChanged || isBGChanged || isBBChanged || isManualPauseChanged)) return;
+            if (!isSizeChanged && !isBGChanged)
+                GEX.ClearRect(g, rcPauseTimer, bg, Width, Height, bgOpacity);
+            DrawClock(g, "暂停 " + manualPause, bb.PauseTimerFont, bb.PauseTimerFill, bb.PauseTimerBorder, rcPauseTimer, StringAlignment.Center);
+            if (!isSizeChanged && !isBGChanged && !isBBChanged) ur?.Invoke(rcPauseTimer);
+        }
+
         private void DrawOutTimer(Graphics g, delUpdateRect ur = null)
         {
             //+ 0:00:00.00
@@ -2678,7 +2755,7 @@ namespace Pal98Timer
                 {
                     GEX.ClearRect(g, rcOutTimer, bg, Width, Height, bgOpacity);
                 }
-                GEX.DrawText(g, OutTimer, bb.OutTimerFont, bb.OutTimerFill, bb.OutTimerBorder, rcOutTimer, GLayout.sfFC);
+                DrawClock(g, OutTimer, bb.OutTimerFont, bb.OutTimerFill, bb.OutTimerBorder, rcOutTimer, StringAlignment.Far);
                 if (!isSizeChanged && !isBGChanged && !isBBChanged)
                 {
                     ur?.Invoke(rcOutTimer);
@@ -2945,6 +3022,9 @@ namespace Pal98Timer
         public Font SubTimerFont;
         public SolidBrush SubTimerFill;
         public Pen SubTimerBorder;
+        public Font PauseTimerFont;
+        public SolidBrush PauseTimerFill;
+        public Pen PauseTimerBorder;
         public Font OutTimerFont;
         public SolidBrush OutTimerFill;
         public Pen OutTimerBorder;
@@ -3309,6 +3389,9 @@ namespace Pal98Timer
             SubTimerFont = new Font("Consolas", 14F, FontStyle.Bold);
             SubTimerFill = new SolidBrush(Color.Yellow);
             SubTimerBorder = new Pen(Color.Black, 3F);
+            PauseTimerFont = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold);
+            PauseTimerFill = new SolidBrush(Color.Turquoise);
+            PauseTimerBorder = new Pen(Color.Black, 3F);
             OutTimerFont = new Font("Consolas", 14F, FontStyle.Bold);
             OutTimerFill = new SolidBrush(Color.Yellow);
             OutTimerBorder = new Pen(Color.Black, 3F);
@@ -3382,6 +3465,9 @@ namespace Pal98Timer
             WillClearBorder?.Dispose();
             WillClearFill?.Dispose();
             WillClearFont?.Dispose();
+            PauseTimerBorder?.Dispose();
+            PauseTimerFill?.Dispose();
+            PauseTimerFont?.Dispose();
             OutTimerBorder?.Dispose();
             OutTimerFill?.Dispose();
             OutTimerFont?.Dispose();

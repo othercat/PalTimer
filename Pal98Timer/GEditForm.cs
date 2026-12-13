@@ -93,7 +93,8 @@ namespace Pal98Timer
             rr.SetBR("皮言皮语");
             rr.SetMoreInfo("蜂0 蜜0 火0 血0 夜0 剑0");
             rr.SetSubTimer("0.00s");
-            rr.SetOutTimer("+ 0:00:00.00");
+            rr.SetOutTimer("00:00:12.34");
+            rr.SetManualPause("00:01:25");
             rr.SetWillClear("预计通关  03:20:01");
             rr.SetPointSpan("[xx~xx] 99:00.00");
             rr.AddDot("测试-红");

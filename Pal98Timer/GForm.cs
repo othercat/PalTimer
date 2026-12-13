@@ -308,7 +308,10 @@ namespace Pal98Timer
             get { return HandPauseCount; }
         }
 
-        public void UIPause()
+        public void UIPause() { TogglePause(true); }
+        internal void TogglePauseAlias() { TogglePause(false); }
+
+        private void TogglePause(bool measure)
         {
             if (core != null)
             {
@@ -316,7 +319,7 @@ namespace Pal98Timer
                 {
                     HandPauseCount++;
                 }
-                SetUIPause(!core.IsUIPause);
+                ApplyPause(!core.IsUIPause, measure);
                 if (HandPauseCount > 0)
                 {
                     btnPause.Text = "暂停 " + HandPauseCount;
@@ -340,11 +343,13 @@ namespace Pal98Timer
             if(!ReferenceEquals(core,owner) || owner.ScoreRunSequence!=runSequence) return;
             for(uint i=0;i<count;++i) { UIPause(); core.OnFunctionKey(9); }
         }
-        public void SetUIPause(bool isp)
+        public void SetUIPause(bool isp) { ApplyPause(isp, false); }
+
+        private void ApplyPause(bool isp, bool measure)
         {
             if (core != null)
             {
-                core.IsUIPause = isp;
+                core.ChangePause(isp, measure);
                 if (core.IsUIPause)
                 {
                     btnPause.Red();
@@ -452,6 +457,7 @@ namespace Pal98Timer
             rr?.SetGameVersion("");
             rr?.SetSubTimer("");
             rr?.SetOutTimer("");
+            rr?.SetManualPause("00:00:00");
             rr?.SetMoreInfo("");
             rr?.SetMainTimer(new TimeSpan(0));
             rr.SetWillClear("");
@@ -865,6 +871,7 @@ namespace Pal98Timer
                 rr.SetPointSpan(core.GetPointSpan());
                 rr.SetSubTimer(core.GetSmallWatch());
                 rr.SetOutTimer(core.GetSecondWatch());
+                rr.SetManualPause(core.ManualPauseText);
                 rr.SetMainTimer(core.GetMainWatch());
                 rr.IsInCheck = core.IsMainWatchStar();
                 rr.SetMoreInfo(core.GetMoreInfo());

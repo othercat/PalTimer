@@ -643,7 +643,7 @@ internal static partial class SdlpalBehavior
                 } } finally {Thread.CurrentThread.CurrentCulture=oldCulture;Thread.CurrentThread.CurrentUICulture=oldUiCulture;}
                 var overlay=renderOverlay();
                 Check(overlay.FooterText.Contains("钱12345")&&overlay.FooterText.Contains("音乐播放器×4"),"OBS wrapping footer includes both Fujia and selected item output");
-                Check(overlay.TimelineFirst.HasValue&&overlay.TimelineSecond.HasValue&&!overlay.TimelineThird.HasValue&&overlay.IdentityLine.Contains("云ID:")&&overlay.IdentityLine.Contains("连接ID:"),"dedicated OBS reserves third timeline position for cloud and connection identities");
+                Check(overlay.TimelineFirst.HasValue && (overlay.TimelineSecond.HasValue == (core.CurrentStep>0)) && !overlay.TimelineThird.HasValue&&overlay.IdentityLine.Contains("云ID:")&&overlay.IdentityLine.Contains("连接ID:"),"dedicated OBS reserves third timeline position for cloud and connection identities");
                 Check(core.GetGameVersion()=="隔世追凶-简单"&&overlay.TimingModeLabel=="隔世追凶-简单"&&!overlay.State.Contains("SDLPAL")&&!overlay.FooterText.Contains("SDLPAL"),"timer and overlay display gameplay name without engine branding");
                 core.Jump(0);
                 var payload=GForm.BuildCloudPayload(core,false,2);
@@ -1446,11 +1446,13 @@ internal static partial class SdlpalBehavior
             using(var overlay=new Dx9OverlayForm(()=>snapshot,layout,_=>{}))
             {
                 Set(overlay,"CurrentSnapshot",snapshot);
-                float line=(float)Call(overlay,"GetInfoHeightLogicalPixels"),identityHeight=(float)Call(overlay,"GetIdentityHeightLogicalPixels");
+                float line=(float)Call(overlay,"GetInfoHeightLogicalPixels");
                 float height=(float)Call(overlay,"GetOverlayHeightLogicalPixels");
+                float width=(float)typeof(Dx9OverlayForm).GetField("OverlayWidthLogicalPixels", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(overlay);
                 Set(overlay,"CurrentSnapshot",legacy);float legacyHeight=(float)Call(overlay,"GetOverlayHeightLogicalPixels");Set(overlay,"CurrentSnapshot",snapshot);
-                Check(identityHeight>line&&height>legacyHeight,"long identity row expands canvas instead of overlapping plug-in footer at font "+size);
-                overlay.ClientSize=new System.Drawing.Size(340,(int)Math.Ceiling(height));
+                Check(Math.Abs(width/height-1.6f)<.02f && height>legacyHeight,"identity has its own row on a compact canvas at font "+size);
+                Call(overlay,"GetOverlayHeightLogicalPixels");
+                overlay.ClientSize=new System.Drawing.Size((int)Math.Ceiling(width),(int)Math.Ceiling(height));
                 using(var bitmap=new System.Drawing.Bitmap(overlay.ClientSize.Width,overlay.ClientSize.Height))
                 using(var graphics=System.Drawing.Graphics.FromImage(bitmap))
                 {

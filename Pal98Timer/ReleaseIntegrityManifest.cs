@@ -205,6 +205,8 @@ namespace Pal98Timer
         { return ApprovedPalDllVersion(size, hash); }
         internal static string ApprovedPalDllVersion(long size, string hash)
         {
+            // Original r14. Local file identity is independent of server approval.
+            if (size == 2235904 && string.Equals(hash, "09624f936f3ba51fb7540ddf75f132727248b8500a8e37569c04a2b302423c9c", StringComparison.OrdinalIgnoreCase)) return "1.7.6.3";
             // Original r13. Local file identity is independent of server approval.
             if (size == 2235392 && string.Equals(hash, "009ba46ee603dd33600c505482c33bd48e25f514d1ab129e8fbe5f2c8876e253", StringComparison.OrdinalIgnoreCase)) return "1.7.6.2";
             // Original r12. Local file identity is independent of server approval.
