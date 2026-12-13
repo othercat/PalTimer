@@ -695,6 +695,106 @@ internal static class V165TimingBehavior
             }
         }
     }
+    static void ManualPause()
+    {
+        foreach (var core in new TimerCore[] { new 仙剑98柔情(null), new 仙剑98柔情DX9(null),
+            new 仙剑98柔情不欢乐模式(null), new Pal98Dx9Automatic(null), new Pal98Dx9Fast800(null), new Pal98Dx9Fast800Speed(null) })
+        {
+            var clock = (Stopwatch)Field(core,"manualWatch");
+            Action<bool,bool> pause = (state, player) => Call(core,"ChangePause",state,player);
+            Action sample = () => Call(core,"SampleManualPause");
+            pause(true,true); Check(!clock.IsRunning,"pre-game F9 excluded");
+            Set(core,"_IsFirstStarted",true); Set(core,"_HasGameStart",true);
+            sample(); Check(!clock.IsRunning,"pre-game pause must not arm a later game");
+            pause(false,true); pause(true,false); sample();
+            Check(!clock.IsRunning,"automatic pause excluded");
+            pause(false,false); pause(true,true); Thread.Sleep(20);
+            Check(clock.IsRunning && clock.ElapsedTicks>0,"manual pause starts");
+            Set(core,"_HasGameStart",false); sample();
+            long prior=clock.ElapsedTicks; Thread.Sleep(16);
+            Check(!clock.IsRunning && clock.ElapsedTicks==prior && core.IsUIPause,"title excluded, pause still selected");
+            Set(core,"_HasGameStart",true); sample(); Thread.Sleep(16); pause(false,true);
+            Check(!clock.IsRunning && clock.ElapsedTicks>prior,"automatic resume on game entry, manual stop");
+            prior=clock.ElapsedTicks;
+            pause(true,true); Thread.Sleep(16); pause(false,true);
+            Check(clock.ElapsedTicks>prior,"second pause adds time");
+            pause(true,true); Set(core,"_hasCallPointEnd",true); sample();
+            Check(!clock.IsRunning,"finish stops display");
+            Call(core,"AdvanceScoreRunSequence",false);
+            Check(!clock.IsRunning && clock.ElapsedTicks==0 && !Watch(core).IsRunning,"reset independent from game timer");
+        }
+    }
+    static void PauseEditor()
+    {
+        using (var board=new GBoard())
+        using (var preview=new Panel { Size=new Size(300,540) })
+        using (var restored=new GBoard())
+        {
+            Call(board,"LoadFromString","OutTimerFill:255,255,255,0");
+            Check(board.PauseTimerFill.Color.ToArgb()==Color.Turquoise.ToArgb(),"old themes have independent defaults");
+            var renderer=new GRender(preview,true);
+            renderer.SetGBoard(board); renderer.SetManualPause("00:01:25");
+            renderer.SetSubTimer("123.45s"); renderer.SetOutTimer("00:03:52.20");
+            renderer.SetMainTimer(TimeSpan.FromSeconds(173)); renderer.Draw();
+            Rectangle cell=(Rectangle)Field(renderer,"rcPauseTimer");
+            Check(cell.Left>=((Rectangle)Field(renderer,"rcSubTimer")).Right &&
+                cell.Right<=((Rectangle)Field(renderer,"rcOutTimer")).Left,"three distinct clock cells");
+            preview.BackgroundImage.Save(Path.Combine(Root,"main-pause.png"), ImageFormat.Png);
+            Call(renderer,"OnEditMouseMove",preview,new MouseEventArgs(MouseButtons.None,0,cell.Left+5,cell.Top+5,0));
+            var edit=renderer.CurrentEdit;
+            Check(edit.Name=="累计暂停","hover selects pause only");
+            edit.OnLeftClick(0, c=>Color.CornflowerBlue,null);
+            edit.OnRightClick(0, c=>Color.DarkBlue,null);
+            edit.OnMiddleClick(0,null,f=>new Font("Consolas",14,FontStyle.Bold));
+            edit.OnWheel(1,null,null); edit.OnCtrlWheel(1,null,null);
+            renderer.Draw();
+            preview.BackgroundImage.Save(Path.Combine(Root,"main-pause-custom.png"), ImageFormat.Png);
+            Call(restored,"LoadFromString",board.ToString());
+            Check(restored.PauseTimerFill.Color.ToArgb()==Color.CornflowerBlue.ToArgb() &&
+                restored.PauseTimerBorder.Color.ToArgb()==Color.DarkBlue.ToArgb() &&
+                restored.PauseTimerBorder.Width==4 && restored.PauseTimerFont.Size==15 &&
+                restored.PauseTimerFont.Bold && restored.PauseTimerFont.Name=="Consolas","serialized pause style");
+            using (var clone=new GBoard(restored)) {
+                clone.PauseTimerFill.Color=Color.Red;
+                Check(restored.PauseTimerFill.Color.ToArgb()!=Color.Red.ToArgb(),"theme copy owns its resources");
+            }
+        }
+    }
+    static void DynamicOverlay()
+    {
+        var core=Core(0);
+        foreach(int step in new[]{0,1,core.CheckPoints.Count-1,core.CheckPoints.Count})
+        {
+            Set(core,"_CurrentStep",step);
+            object[] rows={null,null,null};
+            Call(core,"CreateDx9OverlayTimeline",rows);
+            Check(!(bool)Field(rows[2],"HasValue"),"no future row");
+            Check((bool)Field(rows[0],"HasValue") && (bool)Field(rows[1],"HasValue")== (step>0),"only previous and current");
+            if(step<core.CheckPoints.Count) Check((bool)Field(rows[step>0?1:0],"IsCurrent"),"current remains visible");
+        }
+        Type data=Product.GetType("Pal98Timer.Dx9OverlaySnapshot"),overlay=Product.GetType("Pal98Timer.Dx9OverlayForm");
+        var layoutType=Product.GetType("Pal98Timer.Dx9OverlayLayoutSettings");
+        Type provider=typeof(EmptySnapshotProvider<>).MakeGenericType(data);
+        var callback=Delegate.CreateDelegate(typeof(Func<>).MakeGenericType(data),Activator.CreateInstance(provider),provider.GetMethod("Get"));
+        foreach(float fontSize in new[]{9f,18f})
+        {
+            var layout=layoutType.GetMethod("CreateDefault",Static).Invoke(null,null);
+            Set(layout,"FontSize",fontSize);
+            using(var window=(Form)Activator.CreateInstance(overlay,Instance,null,new[]{callback,layout},null))
+            {
+                string title="仙剑奇侠传 98 柔情篇　试炼窟竞速挑战  0.8秒与普通走速  个人最好成绩对照测试";
+                var shot=Activator.CreateInstance(data,new object[]{IntPtr.Zero,"Microsoft YaHei UI","00:11:28.34","123.45s","00:12:34.11","蜂0 蜜0 火0 血0 夜0 剑0",3,
+                    Timeline("见石碑",false),Timeline("李大娘",true),Timeline("不应显示",false),"已暂停",false,true,title,"","","",-1,"",null,"00:03:42"});
+                Set(window,"CurrentSnapshot",shot);
+                float height=(float)Call(window,"GetOverlayHeightLogicalPixels"),width=(float)Field(window,"OverlayWidthLogicalPixels");
+                Check(Math.Abs(width/height-1.6f)<.02f && width<fontSize*34, "bounded 16:10 capture with long title");
+                Check((string)Field(shot,"ManualPauseTime")=="00:03:42","pause duration in snapshot");
+                window.ClientSize=new Size((int)Math.Ceiling(width),(int)Math.Ceiling(height));
+                using(var bitmap=Render(window,shot)) bitmap.Save(Path.Combine(Root,"OBS-"+fontSize+".png"),ImageFormat.Png);
+            }
+        }
+    }
+
     static void RestartIdleTiming()
     {
         foreach (TimerCore core in new TimerCore[] {new 仙剑98柔情(null), new 仙剑98柔情DX9(null), new 仙剑98柔情不欢乐模式(null), new Pal98Dx9Automatic(null)})
@@ -809,11 +909,11 @@ internal static class V165TimingBehavior
     static object RenderData(string font,string label)
     {
         return Activator.CreateInstance(Product.GetType("Pal98Timer.Dx9OverlaySnapshot"),new object[]{IntPtr.Zero,font,"00:11:28.34","123.45s","00:12:34","蜂0 蜜0 火0 血0 观0 剑0 钱0",3,
-            Timeline("见石碑",true),Timeline("李大娘",false),Timeline("上船",false),"已暂停",false,true,label,"",""});
+            Timeline("见石碑",false),Timeline("李大娘",true),Timeline("上船",false),"已暂停",false,true,label,"",""});
     }
     static Bitmap Render(Form form,object data)
     {
-        Set(form,"CurrentSnapshot",data);var bitmap=new Bitmap(form.Width,form.Height);
+        Set(form,"CurrentSnapshot",data);var bitmap=new Bitmap(form.ClientSize.Width,form.ClientSize.Height);
         using(var graphics=Graphics.FromImage(bitmap)){graphics.Clear(Color.FromArgb(35,31,27));Call(form,"OnPaint",new PaintEventArgs(graphics,form.ClientRectangle));}
         return bitmap;
     }
@@ -829,7 +929,9 @@ internal static class V165TimingBehavior
             using(var form=(Form)Activator.CreateInstance(overlay,Instance,null,new[]{callback,layout},null))
             {
                 Set(form,"CurrentScale",scale);float height=(float)Call(form,"GetOverlayHeightLogicalPixels");
-                form.ClientSize=new Size((int)Math.Ceiling(340*scale),(int)Math.Ceiling(height*scale));
+                float width=(float)Field(form,"OverlayWidthLogicalPixels");
+                Check(width<300 && Math.Abs(width/height-1.6f)<.02f,"compact default client");
+                form.ClientSize=new Size((int)Math.Ceiling(width*scale),(int)Math.Ceiling(height*scale));
                 using(var blank=Render(form,RenderData(font,"")))using(var painted=Render(form,RenderData(font,label)))
                 {
                     int minY=painted.Height,maxX=-1,pixels=0;
@@ -877,6 +979,9 @@ internal static class V165TimingBehavior
             Scenario("clear_prediction",ClearPrediction);
             Scenario("startup_dependencies",StartupDependencyWarnings);
             Scenario("completed_main_watch",CompletedMainWatch);
+            Scenario("manual_pause",ManualPause);
+            Scenario("pause_editor",PauseEditor);
+            Scenario("dynamic_overlay",DynamicOverlay);
             Scenario("restart_idle_timing",RestartIdleTiming);
             Scenario("dx9_return_to_title",Dx9ReturnToTitle);
             Scenario("presentation_completion",PresentationAndCompletion);Scenario("overlay_layout",OverlayLayout);

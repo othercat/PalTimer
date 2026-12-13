@@ -2,6 +2,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Text;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -46,6 +47,9 @@ namespace Pal98Timer
         public readonly string IdleTimer;
         public readonly string Resources;
         public readonly int ManualPauseCount;
+        public readonly string ManualPauseTime;
+        public readonly string RestartTime;
+        public readonly string PauseLabel;
         public readonly Dx9OverlayTimelineEntry TimelineFirst;
         public readonly Dx9OverlayTimelineEntry TimelineSecond;
         public readonly Dx9OverlayTimelineEntry TimelineThird;
@@ -116,6 +120,17 @@ namespace Pal98Timer
             Dx9OverlayTimelineEntry timelineSecond, Dx9OverlayTimelineEntry timelineThird, string state,
             bool isAntiCheatPaused, bool isPaused, string timingModeLabel, string hardcoreStatus,
             string hardcoreDevice, string integrityStatus, int cloudId, string pluginText, string identityLine)
+            : this(gameWindowHandle, fontFamily, mainTimer, battleTimer, idleTimer, resources, manualPauseCount,
+                timelineFirst, timelineSecond, timelineThird, state, isAntiCheatPaused, isPaused, timingModeLabel,
+                hardcoreStatus, hardcoreDevice, integrityStatus, cloudId, pluginText, identityLine, "00:00:00") { }
+
+        public Dx9OverlaySnapshot(
+            IntPtr gameWindowHandle, string fontFamily, string mainTimer, string battleTimer,
+            string idleTimer, string resources, int manualPauseCount, Dx9OverlayTimelineEntry timelineFirst,
+            Dx9OverlayTimelineEntry timelineSecond, Dx9OverlayTimelineEntry timelineThird, string state,
+            bool isAntiCheatPaused, bool isPaused, string timingModeLabel, string hardcoreStatus,
+            string hardcoreDevice, string integrityStatus, int cloudId, string pluginText, string identityLine,
+            string manualPauseTime)
         {
             GameWindowHandle = gameWindowHandle;
             FontFamily = fontFamily ?? "SimSun";
@@ -128,6 +143,9 @@ namespace Pal98Timer
             TimelineSecond = timelineSecond;
             TimelineThird = timelineThird;
             State = state ?? "";
+            ManualPauseTime = manualPauseTime;
+            PauseLabel = "暂停 " + manualPauseCount + " 次";
+            RestartTime = IdleTimer.Length == 0 ? "00:00:00.00" : IdleTimer;
             TimingModeLabel = (timingModeLabel ?? "").Trim();
             IdentityLine = identityLine;
             // BR plug-ins may pad their main-window output with full-width spaces.
@@ -544,9 +562,11 @@ namespace Pal98Timer
     {
         internal const string ObsWindowTitle = "仙剑98自动计时器 - OBS独立遮罩";
         private const int RefreshIntervalMilliseconds = 100;
-        private const float OverlayWidthLogicalPixels = 340.0F;
-        // The timing category has its own bottom row, with existing spacing.
-        private const float OverlayHeightLogicalPixels = 168.0F;
+        private const float MinimumWidthLogicalPixels = 200.0F;
+        private float OverlayWidthLogicalPixels = MinimumWidthLogicalPixels;
+        private float timeColumn = 72.0F;
+        private float mainWidth = 158.0F;
+        private string measuredRows;
         private const int WM_NCHITTEST = 0x0084;
         private const int HTTRANSPARENT = -1;
         private const int WS_EX_APPWINDOW = 0x00040000;
@@ -571,14 +591,6 @@ namespace Pal98Timer
         private bool Resizing;
         private Point DragStartScreen;
         private Rectangle DragStartBounds;
-        private string MeasuredFooterText;
-        private string MeasuredFooterFontFamily;
-        private float MeasuredFooterFontSize;
-        private FontStyle MeasuredFooterFontStyle;
-        private float MeasuredFooterHeight;
-        private string MeasuredIdentityKey;
-        private float MeasuredIdentityHeight;
-
         public event EventHandler EditModeChanged;
         public event Action<Exception> LayoutSaveFailed;
         private readonly Action<Dx9OverlayLayoutSettings> saveLayout;
@@ -763,13 +775,16 @@ namespace Pal98Timer
             }
 
             float scale = GetScaleFactor();
-            float margin = 7.0F * scale;
-            float rowGap = 2.0F * scale;
+            float margin = Math.Max(2.0F, 7.0F * scale - 3.0F);
             float editHeaderHeight = EditMode ? EditHeaderLogicalPixels * scale : 0.0F;
             float timerHeight = GetTimerHeightLogicalPixels() * scale;
             float infoHeight = GetInfoHeightLogicalPixels() * scale;
+            int lines = RowCount();
+            float rowGap = Math.Max(0f, (ClientSize.Height - editHeaderHeight - 16f * scale -
+                timerHeight - infoHeight * lines) / lines);
             float contentWidth = Math.Max(1.0F, ClientSize.Width - margin * 2);
-            RectangleF timerRect = new RectangleF(margin, editHeaderHeight + margin, contentWidth, timerHeight);
+            RectangleF timerRect = new RectangleF(margin, editHeaderHeight + 7f*scale,
+                Math.Min(contentWidth * .72f, mainWidth*scale), timerHeight);
 
             if (EditMode)
             {
@@ -801,6 +816,7 @@ namespace Pal98Timer
             using (SolidBrush currentBrush = new SolidBrush(currentColor))
             using (SolidBrush fasterBrush = new SolidBrush(Color.FromArgb(125, 164, 137)))
             using (SolidBrush slowerBrush = new SolidBrush(Color.FromArgb(180, 121, 116)))
+            using (SolidBrush pauseBrush = new SolidBrush(hasCustomFontColor ? primaryColor : Color.Turquoise))
             using (SolidBrush shadowBrush = new SolidBrush(Color.Black))
             using (StringFormat rightFormat = new StringFormat())
             {
@@ -810,47 +826,48 @@ namespace Pal98Timer
                 rightFormat.FormatFlags = StringFormatFlags.NoWrap;
 
                 SolidBrush timerBrush = snapshot.IsAntiCheatPaused ? slowerBrush : (snapshot.IsPaused ? currentBrush : runningBrush);
-                DrawOutlinedText(e.Graphics, snapshot.MainTimer, timerFont, timerBrush, shadowBrush, timerRect, rightFormat, scale);
+                using (var left = new StringFormat(rightFormat) { Alignment = StringAlignment.Near })
+                using (var center = new StringFormat(rightFormat) { Alignment = StringAlignment.Center })
+                {
+                    DrawOutlinedText(e.Graphics, snapshot.MainTimer, timerFont, timerBrush, shadowBrush, timerRect, left, scale);
+                    var status = new RectangleF(timerRect.Right, timerRect.Y+(timerHeight-infoHeight)/2,
+                        contentWidth - timerRect.Width, infoHeight);
+                    DrawOutlinedText(e.Graphics, snapshot.State, smallFont, snapshot.IsAntiCheatPaused ? slowerBrush : currentBrush, shadowBrush, status, rightFormat, scale);
+                    var resources = new RectangleF(margin, timerRect.Bottom + rowGap, contentWidth, infoHeight);
+                    DrawOutlinedText(e.Graphics, snapshot.Resources, smallFont, primaryBrush, shadowBrush, resources, center, scale);
 
-                float y = editHeaderHeight + margin + timerHeight + rowGap;
+                    // Labels and values share the same three cells. Leave the
+                    // widest cell for the restart clock with hundredths.
+                    float top = resources.Bottom + rowGap;
+                    float middleWidth = contentWidth * .39f;
+                    float firstWidth = contentWidth * .27f;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var cell = new RectangleF(margin + (i == 0 ? 0 : i == 1 ? firstWidth : firstWidth + middleWidth),
+                            top, i == 0 ? firstWidth : i == 1 ? middleWidth : contentWidth-firstWidth-middleWidth, infoHeight);
+                        string label = i == 0 ? "战斗" : i == 1 ? (snapshot.IdentityLine == null ? "重开" : "空闲") : snapshot.PauseLabel;
+                        string value = i == 0 ? snapshot.BattleTimer : i == 1 ? snapshot.RestartTime : snapshot.ManualPauseTime;
+                        var align = i == 0 ? left : i == 1 ? center : rightFormat;
+                        DrawOutlinedText(e.Graphics, label, smallFont, i == 2 ? pauseBrush : secondaryBrush, shadowBrush, cell, align, scale);
+                        cell.Y += infoHeight + rowGap;
+                        DrawOutlinedText(e.Graphics, value, smallFont, i == 2 ? pauseBrush : primaryBrush, shadowBrush, cell, align, scale);
+                    }
+                }
+
+                float y = timerRect.Bottom + rowGap + 3 * (infoHeight + rowGap);
                 RectangleF row = new RectangleF(margin, y, contentWidth, infoHeight);
-                DrawOutlinedText(e.Graphics, snapshot.Resources, smallFont, primaryBrush, shadowBrush, row, rightFormat, scale);
-
-                y += infoHeight + rowGap;
-                row = new RectangleF(margin, y, contentWidth, infoHeight);
-                string timing = "暂停" + snapshot.ManualPauseCount.ToString() + "  战斗 " + snapshot.BattleTimer;
-                if (snapshot.IdleTimer != "")
-                {
-                    timing += "  空闲 " + snapshot.IdleTimer;
-                }
-                if (snapshot.State != "")
-                {
-                    timing += "  " + snapshot.State;
-                }
-                DrawOutlinedText(e.Graphics, timing, smallFont, snapshot.IsPaused ? currentBrush : primaryBrush, shadowBrush, row, rightFormat, scale);
-
-                y += infoHeight + rowGap;
                 DrawTimelineEntry(e.Graphics, snapshot.TimelineFirst, smallFont, primaryBrush, secondaryBrush, currentBrush, fasterBrush, slowerBrush, shadowBrush, rightFormat, margin, y, contentWidth, infoHeight, scale);
                 y += infoHeight + rowGap;
                 DrawTimelineEntry(e.Graphics, snapshot.TimelineSecond, smallFont, primaryBrush, secondaryBrush, currentBrush, fasterBrush, slowerBrush, shadowBrush, rightFormat, margin, y, contentWidth, infoHeight, scale);
-                y += infoHeight + rowGap;
-                if (snapshot.IdentityLine == null)
-                    DrawTimelineEntry(e.Graphics, snapshot.TimelineThird, smallFont, primaryBrush, secondaryBrush, currentBrush, fasterBrush, slowerBrush, shadowBrush, rightFormat, margin, y, contentWidth, infoHeight, scale);
-                else
+                if (snapshot.IdentityLine != null)
                 {
-                    float identityHeight = GetIdentityHeightLogicalPixels() * scale;
-                    row = new RectangleF(margin, y, contentWidth, identityHeight);
-                    using (var identityFormat = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Near })
-                        DrawOutlinedText(e.Graphics, snapshot.IdentityLine, smallFont, primaryBrush, shadowBrush, row, identityFormat, scale);
-                    y += identityHeight - infoHeight;
+                    y += infoHeight + rowGap;
+                    row.Y = y;
+                    DrawOutlinedText(e.Graphics, snapshot.IdentityLine, smallFont, primaryBrush, shadowBrush, row, rightFormat, scale);
                 }
-
                 y += infoHeight + rowGap;
-                float footerHeight = GetFooterHeightLogicalPixels() * scale;
-                row = new RectangleF(margin, y, contentWidth, footerHeight);
-                using (StringFormat footerFormat = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Near })
-                    DrawOutlinedText(e.Graphics, snapshot.FooterText, smallFont, primaryBrush, shadowBrush, row, footerFormat, scale);
-                y += footerHeight - infoHeight;
+                row.Y = y;
+                DrawOutlinedText(e.Graphics, snapshot.FooterText, smallFont, primaryBrush, shadowBrush, row, rightFormat, scale);
 
                 if (snapshot.HardcoreStatus.Length != 0)
                 {
@@ -1064,7 +1081,7 @@ namespace Pal98Timer
             RefreshOverlay();
         }
 
-        private static void DrawTimelineEntry(
+        private void DrawTimelineEntry(
             Graphics graphics,
             Dx9OverlayTimelineEntry entry,
             Font font,
@@ -1086,8 +1103,8 @@ namespace Pal98Timer
                 return;
             }
 
-            float bestWidth = 76.0F * scale;
-            float currentWidth = 76.0F * scale;
+            float bestWidth = Math.Min(width * .31f, timeColumn * scale);
+            float currentWidth = bestWidth;
             float nameWidth = Math.Max(1.0F, width - bestWidth - currentWidth);
             RectangleF nameRect = new RectangleF(left, top, nameWidth, height);
             RectangleF bestRect = new RectangleF(nameRect.Right, top, bestWidth, height);
@@ -1095,7 +1112,8 @@ namespace Pal98Timer
             SolidBrush nameBrush = entry.IsCurrent ? currentBrush : (entry.IsCompleted ? primaryBrush : secondaryBrush);
 
             string name = entry.IsCurrent ? "> " + entry.Name : entry.Name;
-            DrawOutlinedText(graphics, name, font, nameBrush, shadowBrush, nameRect, rightFormat, scale);
+            using (var leftFormat = new StringFormat(rightFormat) { Alignment = StringAlignment.Near })
+                DrawOutlinedText(graphics, name, font, nameBrush, shadowBrush, nameRect, leftFormat, scale);
             DrawOutlinedText(graphics, entry.Best, font, currentBrush, shadowBrush, bestRect, rightFormat, scale);
             if (entry.Current != "")
             {
@@ -1246,71 +1264,81 @@ namespace Pal98Timer
             return Math.Max(18.0F, LayoutSettings.FontSize * 2.0F);
         }
 
+        private int RowCount()
+        {
+            var s = CurrentSnapshot;
+            return 6 + (s?.IdentityLine == null ? 0 : 1) +
+                (s != null && s.HardcoreStatus.Length != 0 ? 2 : 0) +
+                (s != null && s.IntegrityStatus.Length != 0 ? GetIntegrityRows(s.IntegrityStatus) : 0);
+        }
+
         private float GetOverlayHeightLogicalPixels()
         {
-            float timerHeight = GetTimerHeightLogicalPixels();
-            float infoHeight = GetInfoHeightLogicalPixels();
-            float contentHeight = 7.0F + timerHeight + 2.0F + infoHeight + 5.0F * (infoHeight + 2.0F) + 9.0F;
-            contentHeight += GetFooterHeightLogicalPixels() - infoHeight;
-            contentHeight += GetIdentityHeightLogicalPixels() - infoHeight;
-            if (CurrentSnapshot != null && CurrentSnapshot.HardcoreStatus.Length != 0) contentHeight += 2.0F * (infoHeight + 2.0F);
-            if (CurrentSnapshot != null && CurrentSnapshot.IntegrityStatus.Length != 0) contentHeight += GetIntegrityRows(CurrentSnapshot.IntegrityStatus) * (infoHeight + 2.0F);
-            return contentHeight + (EditMode ? EditHeaderLogicalPixels : 0.0F);
+            float height = 16f + GetTimerHeightLogicalPixels() + RowCount() * (GetInfoHeightLogicalPixels() + 2f);
+            MeasureRows(height);
+            // Keep the captured client at 16:10. Long names can use a little
+            // extra space; one exceptionally long label cannot stretch OBS.
+            return (float)Math.Ceiling(OverlayWidthLogicalPixels / 1.6f) + (EditMode ? EditHeaderLogicalPixels : 0f);
         }
 
-        private float GetIdentityHeightLogicalPixels()
+        // Measure the same font and rows we paint. Normalize clock digits
+        // to keep the capture bounds stable as milliseconds advance.
+        private static string ClockWidthSample(string text)
         {
-            float minimum = GetInfoHeightLogicalPixels();
-            if (CurrentSnapshot?.IdentityLine == null) return minimum;
-            string family = string.IsNullOrEmpty(LayoutSettings.FontFamily) ? CurrentSnapshot.FontFamily : LayoutSettings.FontFamily;
-            string key = CurrentSnapshot.IdentityLine + "\0" + family + "\0" + LayoutSettings.FontSize.ToString(CultureInfo.InvariantCulture) + "\0" + LayoutSettings.FontStyle;
-            if (key != MeasuredIdentityKey)
+            if (string.IsNullOrEmpty(text)) return "";
+            var chars = text.ToCharArray();
+            for (int i = 0; i < chars.Length; ++i)
+                if (chars[i] >= '0' && chars[i] <= '9') chars[i] = '8';
+            return new string(chars);
+        }
+
+        private void MeasureRows(float height)
+        {
+            var s = CurrentSnapshot;
+            float minimum = Math.Max(MinimumWidthLogicalPixels, (float)Math.Ceiling(height * 1.6f));
+            if (s == null) { measuredRows = null; OverlayWidthLogicalPixels = minimum; return; }
+            string family = string.IsNullOrEmpty(LayoutSettings.FontFamily) ? s.FontFamily : LayoutSettings.FontFamily;
+            var first = s.TimelineFirst;
+            var second = s.TimelineSecond;
+            string key = string.Join("\0", family, LayoutSettings.FontSize.ToString(CultureInfo.InvariantCulture),
+                LayoutSettings.FontStyle.ToString(), ClockWidthSample(s.MainTimer), ClockWidthSample(s.RestartTime),
+                ClockWidthSample(s.BattleTimer), ClockWidthSample(s.ManualPauseTime), s.PauseLabel,
+                s.State, ClockWidthSample(s.Resources), first.Name, second.Name,
+                ClockWidthSample(first.Best), ClockWidthSample(first.Current), ClockWidthSample(second.Best),
+                ClockWidthSample(second.Current), s.IdentityLine, s.FooterText, s.HardcoreStatus, s.HardcoreDevice,
+                s.IntegrityStatus, RowCount().ToString(CultureInfo.InvariantCulture));
+            if (measuredRows == key) return;
+            using (var g = Graphics.FromHwnd(IntPtr.Zero))
+            using (var small = new Font(family, LayoutSettings.FontSize, LayoutSettings.FontStyle))
+            using (var clock = new Font(family, GetTimerFontLogicalPoints(), LayoutSettings.FontStyle))
+            using (var format = new StringFormat { FormatFlags = StringFormatFlags.NoWrap })
             {
-                using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
-                using (Font font = new Font(family, LayoutSettings.FontSize, LayoutSettings.FontStyle, GraphicsUnit.Point))
-                using (var format = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Near })
-                {
-                    graphics.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
-                    MeasuredIdentityHeight = Math.Max(minimum, (float)Math.Ceiling(graphics.MeasureString(
-                        CurrentSnapshot.IdentityLine, font, new SizeF(OverlayWidthLogicalPixels - 14.0F, float.MaxValue), format).Height) + 2.0F);
-                }
-                MeasuredIdentityKey = key;
+                g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
+                Func<string, float> width = text => string.IsNullOrEmpty(text) ? 0 :
+                    g.MeasureString(text, small, int.MaxValue, format).Width;
+                float times = width("88:88:88.88");
+                foreach (var time in new[] { first.Best, first.Current, second.Best, second.Current })
+                    times = Math.Max(times, width(ClockWidthSample(time)));
+                timeColumn = (float)Math.Ceiling(times + 5);
+                mainWidth = (float)Math.Ceiling(g.MeasureString(ClockWidthSample(s.MainTimer), clock, int.MaxValue, format).Width) + 4f;
+                float longest = mainWidth + width(s.State) + 10f;
+                foreach (string text in new[] { ClockWidthSample(s.Resources), s.IdentityLine,
+                    s.FooterText, s.HardcoreStatus, s.HardcoreDevice, s.IntegrityStatus })
+                    longest = Math.Max(longest, width(text));
+                longest = Math.Max(longest, width(ClockWidthSample(s.RestartTime)) / .39f);
+                longest = Math.Max(longest, width(ClockWidthSample(s.BattleTimer)) / .27f);
+                longest = Math.Max(longest, Math.Max(width(s.PauseLabel),width(ClockWidthSample(s.ManualPauseTime))) / .34f);
+                longest = Math.Max(longest, 2*timeColumn + Math.Max(width("> " + first.Name), width("> " + second.Name)));
+                OverlayWidthLogicalPixels = Math.Max(minimum, (float)Math.Ceiling(Math.Min(minimum*1.12f, longest + 14f)));
             }
-            return Math.Max(minimum, MeasuredIdentityHeight);
+            measuredRows = key;
         }
 
-        private float GetFooterHeightLogicalPixels()
+        private static int GetIntegrityRows(string text)
         {
-            float minimumHeight = GetInfoHeightLogicalPixels();
-            if (CurrentSnapshot == null || CurrentSnapshot.FooterText.Length == 0) return minimumHeight;
-            string family = string.IsNullOrEmpty(LayoutSettings.FontFamily) ? CurrentSnapshot.FontFamily : LayoutSettings.FontFamily;
-            if (MeasuredFooterText != CurrentSnapshot.FooterText || MeasuredFooterFontFamily != family ||
-                MeasuredFooterFontSize != LayoutSettings.FontSize || MeasuredFooterFontStyle != LayoutSettings.FontStyle)
-            {
-                // Layout only changes with display text/font, not with every timer tick.
-                // Measure using the same font and wrapping as OnPaint, including GDI+ padding.
-                using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
-                using (Font font = new Font(family, LayoutSettings.FontSize, LayoutSettings.FontStyle, GraphicsUnit.Point))
-                using (StringFormat format = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Near })
-                {
-                    graphics.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
-                    MeasuredFooterHeight = Math.Max(minimumHeight,
-                        (float)Math.Ceiling(graphics.MeasureString(CurrentSnapshot.FooterText, font,
-                            new SizeF(OverlayWidthLogicalPixels - 14.0F, float.MaxValue), format).Height) + 2.0F);
-                }
-                MeasuredFooterText = CurrentSnapshot.FooterText;
-                MeasuredFooterFontFamily = family;
-                MeasuredFooterFontSize = LayoutSettings.FontSize;
-                MeasuredFooterFontStyle = LayoutSettings.FontStyle;
-            }
-            return Math.Max(minimumHeight, MeasuredFooterHeight);
-        }
-
-        private int GetIntegrityRows(string text)
-        {
-            // Reserve for full-width Chinese glyphs; the diagnostic never shares
-            // the pause row or gets truncated to a misleading success prefix.
-            return Math.Max(1, (int)Math.Ceiling(text.Length * LayoutSettings.FontSize * 1.6F / (OverlayWidthLogicalPixels - 14.0F)));
+            int lines = 1;
+            foreach (char ch in text) if (ch == '\n') ++lines;
+            return lines;
         }
 
         private Rectangle GetResizeHandleRectangle()
@@ -1411,10 +1439,28 @@ namespace Pal98Timer
                 return;
             }
 
-            RectangleF shadowBounds = bounds;
-            shadowBounds.Offset(Math.Max(1.0F, scale), Math.Max(1.0F, scale));
-            graphics.DrawString(text, font, shadow, shadowBounds, format);
-            graphics.DrawString(text, font, foreground, bounds, format);
+            // Capture and transparent modes use the same drawing metrics.
+            // Fit only the overflowing line. Never wrap or ellipsize its tail.
+            if (bounds.Width <= 1 || bounds.Height <= 1) return;
+            var extent = graphics.MeasureString(text, font, int.MaxValue, format);
+            float fit = Math.Min(1f, Math.Min((bounds.Width-1)/Math.Max(1f,extent.Width),
+                bounds.Height/Math.Max(1f,extent.Height)));
+            GraphicsState saved = null;
+            if (fit < 1f)
+            {
+                saved = graphics.Save();
+                graphics.TranslateTransform(bounds.Left, bounds.Top + Math.Max(0,(bounds.Height-extent.Height*fit)/2));
+                graphics.ScaleTransform(fit,fit);
+                bounds = new RectangleF(0,0,bounds.Width/fit,bounds.Height/fit);
+            }
+            try
+            {
+                RectangleF shadowBounds = bounds;
+                shadowBounds.Offset(Math.Max(1.0F, scale), Math.Max(1.0F, scale));
+                graphics.DrawString(text, font, shadow, shadowBounds, format);
+                graphics.DrawString(text, font, foreground, bounds, format);
+            }
+            finally { if (saved != null) graphics.Restore(saved); }
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]

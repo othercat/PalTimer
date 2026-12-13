@@ -38,6 +38,7 @@ namespace Pal98Timer
         private Process PalProcess;
         private readonly RuntimeIntegrityMonitor runtimeIntegrity = new RuntimeIntegrityMonitor();
         private readonly PaletteFadeModeReader paletteFadeMode = new PaletteFadeModeReader();
+        internal override bool InPlayableSession => _IsFirstStarted && _HasGameStart;
         private bool _HasGameStart = false;
         private bool _IsFirstStarted = false;
         private PalLiveProcessIdentity attachedProcessIdentity;

@@ -313,6 +313,8 @@ namespace Pal98Timer
         private SdlpalBridge bridge;
         private SdlpalRunObserver observer = new SdlpalRunObserver();
         private SdlpalSplitRule[] rules = SdlpalSplitRule.Defaults();
+        internal override bool InPlayableSession => freshSnapshot && observer.Started && !busyRelay &&
+            observer.Snapshot != null && !observer.Snapshot.completed;
         private readonly PTimer battleTimer = new PTimer(), idleTimer = new PTimer();
         private ulong battleSequence;
         private ulong nextDiscovery;
@@ -644,7 +646,7 @@ namespace Pal98Timer
         }
         private void PauseForLoad()
         {
-            IsUIPause = true; MT.Stop();
+            ChangePause(true, false); MT.Stop();
             long sequence = ScoreRunSequence;
             if (form != null && form.IsHandleCreated) form.BeginInvoke(new Action(() => {
                 if (!unloaded && ScoreRunSequence == sequence && IsUIPause) form.SetUIPause(true);
@@ -706,7 +708,7 @@ namespace Pal98Timer
         public override string GetRuntimeIntegrityStatus() => GetScoreValidationError();
         public override void OnFunctionKey(int number)
         {
-            if (number == 8) form.UIPause(); // F8 aliases the existing F9 release action for this core.
+            if (number == 8) form.TogglePauseAlias(); // F8 aliases the existing F9 release action for this core.
             else if (number == 11) OpenKeyConfig();
         }
         internal ProcessStartInfo CreateKeyConfigStartInfo()
@@ -842,14 +844,14 @@ namespace Pal98Timer
             {
                 var entries = new Dx9OverlayTimelineEntry[2];
                 int start = Math.Max(0, Math.Min(CurrentStep - 1, CheckPoints.Count - 2));
-                for (int i = 0; i < 2 && start + i < CheckPoints.Count; i++)
+                for (int i = 0; i < 2 && start + i < CheckPoints.Count && start + i <= CurrentStep; i++)
                 { var p = CheckPoints[start + i]; entries[i] = new Dx9OverlayTimelineEntry(T(p.GetNickName()), TItem.TimeSpanToString(p.Best), TItem.TimeSpanToString(p.Current), p.GetCHA(), p.Index == CurrentStep, p.Status == CheckPointStatus.Completed); }
                 IntPtr handle = IntPtr.Zero; try { handle = bridge?.Process?.MainWindowHandle ?? IntPtr.Zero; } catch { }
                 string plugin = string.Join("  ", new[] { form.DisplayedPluginRight, form.DisplayedPluginLeft }.Where(text => !string.IsNullOrEmpty(text)));
                 return new Dx9OverlaySnapshot(handle, "SimSun", TItem.TimeSpanToString(GetMainWatch()), GetSmallWatch(), GetSecondWatch(),
                     GetMoreInfo(), form.ManualPauseCount, entries[0], entries[1], new Dx9OverlayTimelineEntry(), T(status), false, !MT.IsRunning,
                     GetGameVersion(), "", "", T(GetScoreValidationError()), form.CloudID(), plugin,
-                    OverlayIdentity(form.CloudID(), form.CompetitionOverlayCaption));
+                    OverlayIdentity(form.CloudID(), form.CompetitionOverlayCaption), ManualPauseText);
             }
         }
         public override void UnloadUI() { if (itemsForm != null) { itemsForm.Dispose(); itemsForm = null; } if (overlay != null) { overlay.Dispose(); overlay = null; } base.UnloadUI(); }

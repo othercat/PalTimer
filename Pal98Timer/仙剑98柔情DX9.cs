@@ -70,6 +70,7 @@ namespace Pal98Timer
         protected virtual bool PauseOnTimingValidationError => !importedUnverifiedTiming;
         protected virtual int TimingMapSpeedTicks { get { return TimingModeMs == 0 ? 0 : 10; } }
         protected virtual string RelayFileName { get { return TimingModeMs == 800 ? "SRPG." + CoreName + ".bin" : "SRPG.bin"; } }
+        internal override bool InPlayableSession => _IsFirstStarted && _HasGameStart;
         private bool _HasGameStart = false;
         private bool _IsFirstStarted = false;
 
@@ -1241,7 +1242,7 @@ namespace Pal98Timer
         private TimerOverlayHost Dx9Overlay { get => TimingOverlay; set => TimingOverlay = value; }
         private ToolStripMenuItem btnDx9CaptureWindow;
         private Keys Dx9OverlayToggleHotkey = Keys.None;
-        private const int Dx9OverlayTimelineEntryCount = 3;
+        private const int Dx9OverlayTimelineEntryCount = 2;
 
         public override void InitUI()
         {
@@ -1791,7 +1792,7 @@ namespace Pal98Timer
                 hardcore.Device,
                 runtimeIntegrity == null ? "" : runtimeIntegrity.Summary(cloudId >= 0),
                 cloudId,
-                pluginText);
+                pluginText, null, ManualPauseText);
         }
 
         private string GetDx9OverlayFontFamily()
@@ -1819,7 +1820,7 @@ namespace Pal98Timer
 
             int count = CheckPoints.Count;
             int displayStep = Math.Max(0, Math.Min(CurrentStep, count));
-            int visibleCount = Math.Min(Dx9OverlayTimelineEntryCount, count);
+            int visibleCount = Math.Min(Dx9OverlayTimelineEntryCount, Math.Min(count, displayStep + 1));
             int start = Math.Max(0, displayStep - 1);
             if (start + visibleCount > count)
             {
@@ -1853,13 +1854,9 @@ namespace Pal98Timer
                 {
                     first = entry;
                 }
-                else if (offset == 1)
-                {
-                    second = entry;
-                }
                 else
                 {
-                    third = entry;
+                    second = entry;
                 }
             }
         }
