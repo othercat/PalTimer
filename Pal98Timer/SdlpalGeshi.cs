@@ -682,6 +682,8 @@ namespace Pal98Timer
             {
                 lock (gate)
                 {
+                    string challengeTitle = freshSnapshot ? challengeConfiguration.TitleFor(activeProfile) : null;
+                    if (!string.IsNullOrWhiteSpace(challengeTitle)) return challengeTitle;
                     string name = SdlpalBridge.ProfileName(activeProfile);
                     if (activeStoryMod)
                         return SdlpalBridge.IsDream22Profile(activeProfile) ? "余杭首富（" + name + "）" : "余杭首富";

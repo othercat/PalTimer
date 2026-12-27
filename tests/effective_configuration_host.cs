@@ -35,6 +35,12 @@ static class EffectiveConfigurationHost
                     Check(evidence["config.slot.SdlMonsterRush"] == "1" && evidence["config.slot.PrioritySdlMonsterRush"] == "913" &&
                         evidence["config.slot.HealingPoison"] == "1" && evidence["config.slot.MaduChests"] == "1" &&
                         evidence["config.source.content_id"] == content, "Online setting facts");
+                    var selection = Map(json.DeserializeObject(File.ReadAllText(Path.Combine(dir,"palmod/challenge-selection.v1.json"))));
+                    var item = Map(Map(selection["activation"])["challenge"]);
+                    string expected = (string)item["title"];
+                    if (expected.StartsWith("在线：") || expected.StartsWith("在线:")) expected = expected.Substring(3).Trim();
+                    Check((string)Call(type, instance, "TitleFor", profile) == expected && !evidence.Values.Contains(expected),
+                        "Approved title is separate from configuration facts " + profile);
                     File.WriteAllText(Path.Combine(args[2], content + ".json"), json.Serialize(evidence));
                     var runtime = new Dictionary<string,string>(evidence) {
                         ["profile"] = profile, ["family"] = (string)Call(assembly.GetType("Pal98Timer.SdlpalBridge"), null, "ProfileFamily", profile),
@@ -70,8 +76,16 @@ static class EffectiveConfigurationHost
             }
             string selected = Path.Combine(root, "palmod/challenge-selection.v1.json"), iniPath = Path.Combine(root, "challenge-rules.ini");
             string originalSelection = File.ReadAllText(Path.Combine(args[1], "online-selection.json")), ini = File.ReadAllText(Path.Combine(args[1], "online.ini"));
-            File.WriteAllText(selected, originalSelection); File.WriteAllText(iniPath, ini);
-            object subject = Activator.CreateInstance(type, true);
+            var selectionData = Map(json.DeserializeObject(originalSelection));
+            Map(Map(selectionData["activation"])["challenge"])["title"] = "在线： 甄吴强公开赛";
+            File.WriteAllText(selected, json.Serialize(selectionData)); File.WriteAllText(iniPath, ini);
+            // Only exercise the display functions. No tick loop, game or process attachment.
+            var coreType = assembly.GetType("Pal98Timer.SdlpalGeshi", true);
+            object core = Activator.CreateInstance(coreType, new object[] {null});
+            object subject = coreType.GetField("challengeConfiguration", All).GetValue(core);
+            coreType.GetField("activeProfile", All).SetValue(core, "pal98-classic-v6-v1");
+            var fresh = coreType.GetField("freshSnapshot", All);
+            Func<string> caption = () => (string)Call(coreType, core, "GetGameVersion");
             Func<Dictionary<string,string>> facts = () => (Dictionary<string,string>)type.GetProperty("Facts", All).GetValue(subject);
             Func<string> error = () => (string)type.GetProperty("Error", All).GetValue(subject);
             Func<string> digest = () => (string)Call(ranking, null, "Digest", facts());
@@ -79,17 +93,22 @@ static class EffectiveConfigurationHost
             Call(type, subject, "ReadFiles", root, 7001, created, "pal98-classic-v6-v1");
             Check(error() == null && facts()["config.slot.BattleAtWill"] == "1" && facts()["config.slot.PriorityBattleAtWill"] == "37", "Online source with retained local values reads without losing configuration");
             Check(facts().Keys.Count(k => k.StartsWith("config.slot.")) >= 67 && facts().ContainsKey("config.source.rules_sha256"), "Complete flags, hero, priorities and immutable online source are present");
-            string first = digest(); var firstFacts = new Dictionary<string,string>(facts());
+            Check(!caption().Contains("公开赛"), "Disconnected timer does not retain a challenge title");
+            fresh.SetValue(core, true);
+            Check(caption() == "甄吴强公开赛" && (string)Call(coreType, core, "GetWindowTitle", "校验", " [离线]") ==
+                "自动计时器 甄吴强公开赛 校验 [离线]", "Timer header and window prefer the approved name, retaining status");
+            Check(Call(type, subject, "TitleFor", "geshi-easy-v1") == null, "No title from a different profile");
+            string first = digest();
             var document = Map(json.DeserializeObject(originalSelection)); Map(Map(document["activation"])["challenge"])["title"] = "封面文字刷新";
             File.WriteAllText(selected, json.Serialize(document));
             Call(type, subject, "ReadFiles", root, 7001, created, "pal98-classic-v6-v1");
-            Check(error() == null && digest() == first, "Display-only metadata does not invalidate the process configuration");
+            Check(error() == null && digest() == first && caption() == "甄吴强公开赛", "Display edits never change the frozen name or identity");
             string changed = ini.Replace("\nBattleAtWill=1\n", "\nBattleAtWill=0\n");
             document["effective_ini"] = changed; File.WriteAllText(selected, json.Serialize(document)); File.WriteAllText(iniPath, changed);
             Call(type, subject, "ReadFiles", root, 7001, created, "pal98-classic-v6-v1");
-            Check(error() != null && digest() == first && facts()["config.slot.BattleAtWill"] == "1", "In-process edits retain complete startup evidence and request restart");
+            Check(error() != null && digest() == first && caption() != "甄吴强公开赛" && facts()["config.slot.BattleAtWill"] == "1", "In-process edits retain complete startup evidence and request restart");
             Call(type, subject, "ReadFiles", root, 7002, created, "pal98-classic-v6-v1");
-            Check(error() == null && digest() != first && facts()["config.slot.BattleAtWill"] == "0", "New process picks up changed local fallback with a new configuration ID");
+            Check(error() == null && digest() != first && caption() == "封面文字刷新" && facts()["config.slot.BattleAtWill"] == "0", "New process picks up changed local fallback with a new configuration ID");
             var wire = new Dictionary<string,string>(facts()) {{"family", "sdlpal-classic98"}};
             Check((bool)Call(helper, null, "ValidFacts", wire), "Complete SDL evidence validates in the timer contract");
             wire.Remove("config.slot.Hero"); Check(!(bool)Call(helper, null, "ValidFacts", wire), "Missing hero cannot masquerade as complete configuration");
@@ -101,6 +120,8 @@ static class EffectiveConfigurationHost
             File.WriteAllText(iniPath, "[Challenge]\nSchemaVersion=1\nHero=li-xiaoyao\n");
             File.WriteAllText(Path.Combine(root,"config.ini"), "[Gameplay]\nSteal99=1\n");
             Call(type, subject, "ReadFiles", root, 7003, created, "geshi-easy-v1");
+            coreType.GetField("activeProfile", All).SetValue(core, "geshi-easy-v1");
+            Check(caption() == "隔世追凶-简单", "New local process restores content name without old challenge");
             Check(error() == null && facts()["config.slot.Steal99"] == "1" && facts()["config.slot.AutoCollect"] == "1" && facts()["config.slot.SpiritShop"] == "1", "Old local files publish explicit loader fallback values");
             Check(facts().Keys.Count(k => k.StartsWith("config.slot.")) == 83, "Local play also includes all41 actual configuration slots");
             Console.WriteLine("PASS " + checks + " effective configuration checks"); return 0;
