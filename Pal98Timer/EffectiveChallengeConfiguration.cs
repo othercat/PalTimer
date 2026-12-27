@@ -21,6 +21,15 @@ namespace Pal98.Challenges
             }
             return true;
         }
+        internal static readonly HashSet<string> SdlSettings = new HashSet<string>(StringComparer.Ordinal) {
+            "SdlEnableWuQiang", "SdlWuQiangMode", "SdlPrepositionStep", "SdlMonsterRush",
+            "SdlInvisibleMonsters", "SdlEraseEscapableEnemies", "SdlPrebattleSlotResidue", "SdlHandScrollLeader",
+            "SdlAutoSortInventory", "SdlInventoryRowWrap", "SdlCompressMagicMenu", "SdlShowEnemyDefaultMagic",
+            "SdlRedScreenTaunt", "SdlReturnRoutes", "SdlDreamDirectParty", "SdlUniversalRoastDuck",
+            "SdlMouseFruit99", "SdlThrowFormula", "SdlPrebattleTalisman", "SdlBattleOnlyElementalTalismans",
+            "SdlEarthDemonCountdownUnit", "SdlThrowDamageOverkill", "SdlMenuAlwaysStatus", "SdlClassicHiddenAttributes",
+            "SdlClassicEnemyDivision", "SdlClassicTouchStop", "SdlUniversalNoPuppetWorm", "SdlNormalPuppetWormDrop",
+        };
         internal const string Schema = "PAL.ChallengeEffective.v1";
         internal static readonly string[] SdlSlots = { "SoloArt", "HelplessHusband", "TrueDuel", "LevelOneSolo", "IndividualFlee", "ChosenHero",
             "StartingSupplies", "NoCoopMagic", "Drop99", "StealAll", "NoInvisibilityItem", "InvisibilityMana1", "SilkwormStatsOnly", "AdvancedTrade",
@@ -53,7 +62,10 @@ namespace Pal98.Challenges
             if (!values.TryGetValue("SchemaVersion", out string schema) || schema != "1") throw new InvalidDataException("有效挑战配置版本无效。");
             values.Remove("SchemaVersion");
             var slots = new HashSet<string>(values.Keys.Where(k => !k.StartsWith("Priority", StringComparison.Ordinal)), StringComparer.Ordinal);
-            if (slots.Count < 1 || slots.Count > 128 || values.Count > 256 || values.Any(p => p.Key.StartsWith("Priority", StringComparison.Ordinal) &&
+            foreach (string slot in slots.Where(k => k.StartsWith("Sdl", StringComparison.Ordinal)))
+                if (!SdlSettings.Contains(slot) || (values[slot] != "0" && values[slot] != "1") || !values.ContainsKey("Priority" + slot))
+                    throw new InvalidDataException("改版设置或优先级无效：" + slot);
+            if (slots.Count < 1 || slots.Count(k => !SdlSettings.Contains(k)) > 128 || values.Any(p => p.Key.StartsWith("Priority", StringComparison.Ordinal) &&
                 (complete && !slots.Contains(p.Key.Substring(8)) || !int.TryParse(p.Value, out int priority) || priority < 0 || priority > 999)))
                 throw new InvalidDataException("有效挑战配置字段或优先级不完整。");
             return values;

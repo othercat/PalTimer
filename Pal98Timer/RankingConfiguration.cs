@@ -46,6 +46,17 @@ namespace Pal98Timer
                     Value("gameplay.rule"), Value("gameplay.revision"), Value("gameplay.sha256"))) return false;
                 keys.UnionWith(gameplay);
             }
+            // Compare the frozen online switches with the independent SDL runtime facts.
+            foreach (var pair in new[] {
+                ("SdlEnableWuQiang", "wuqiang"), ("SdlWuQiangMode", "wuqiang_plus"),
+                ("SdlMonsterRush", "monster_rush"), ("SdlInvisibleMonsters", "invisible_monsters"),
+                ("SdlReturnRoutes", "return_linger"), ("SdlPrebattleSlotResidue", "prebattle_slot_residue")
+            }) {
+                if (rules.TryGetValue("config.slot." + pair.Item1, out string selected) &&
+                    (selected == "1") != (Value(pair.Item2) == "1" ||
+                        (pair.Item2 == "wuqiang_plus" && Value("config.slot.RuntimeWuQiangPlus") == "1") ||
+                        (pair.Item2 == "prebattle_slot_residue" && Value("config.slot.RuntimePrebattleSlotResidue") == "1"))) return false;
+            }
             if (rules.ContainsKey("wuqiang"))
             {
                 if (Value("wuqiang") != "1") return false;

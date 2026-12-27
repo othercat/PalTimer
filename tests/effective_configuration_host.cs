@@ -21,6 +21,53 @@ static class EffectiveConfigurationHost
             var helper = assembly.GetType("Pal98.Challenges.EffectiveChallengeConfiguration", true);
             var json = new JavaScriptSerializer {MaxJsonLength=1048576};
             string root = args[2]; Directory.CreateDirectory(Path.Combine(root, "palmod"));
+            if (Directory.Exists(Path.Combine(args[1], "pal98-classic-v6"))) {
+                int count = 0;
+                foreach (string dir in Directory.GetDirectories(args[1])) {
+                    string content = Path.GetFileName(dir);
+                    if (content == "ui" || !File.Exists(Path.Combine(dir, "challenge-rules.ini"))) continue;
+                    string profile = content + "-v1";
+                    object instance = Activator.CreateInstance(type, true);
+                    Call(type, instance, "ReadFiles", dir, 7001, 0UL, profile);
+                    string issue = (string)type.GetProperty("Error", All).GetValue(instance);
+                    var evidence = (Dictionary<string,string>)type.GetProperty("Facts", All).GetValue(instance);
+                    Check(issue == null && (bool)Call(helper, null, "ValidFacts", evidence), content + " " + issue);
+                    Check(evidence["config.slot.SdlMonsterRush"] == "1" && evidence["config.slot.PrioritySdlMonsterRush"] == "913" &&
+                        evidence["config.slot.HealingPoison"] == "1" && evidence["config.slot.MaduChests"] == "1" &&
+                        evidence["config.source.content_id"] == content, "Online setting facts");
+                    File.WriteAllText(Path.Combine(args[2], content + ".json"), json.Serialize(evidence));
+                    var runtime = new Dictionary<string,string>(evidence) {
+                        ["profile"] = profile, ["family"] = (string)Call(assembly.GetType("Pal98Timer.SdlpalBridge"), null, "ProfileFamily", profile),
+                        ["wuqiang"] = "1", ["monster_rush"] = "1", ["respawn_rule"] = "pal98-current-scene-v1",
+                        ["config.slot.RuntimeWuQiangPlus"] = "1", ["config.slot.RuntimePrebattleSlotResidue"] = "1"
+                    };
+                    if (evidence["config.slot.SdlReturnRoutes"] == "1") runtime["return_linger"] = "1";
+                    string[] resources = {"DATA.MKF","M.MSG","SSS.MKF","WORD.DAT"};
+                    foreach (string name in resources) runtime["resource." + name] = new string('a',64);
+                    runtime["content"] = (string)Call(assembly.GetType("Pal98Timer.CompetitionProtocol"), null, "Hash",
+                        string.Join("\n", resources.Select(n => n + "=" + runtime["resource." + n])));
+                    var gameType = assembly.GetType("Pal98Timer.GameplayIdentity");
+                    var game = Activator.CreateInstance(gameType, true);
+                    var rank = Activator.CreateInstance(ranking, true);
+                    ranking.GetProperty("rules", All).SetValue(rank, runtime);
+                    ranking.GetProperty("covered", All).SetValue(rank, true);
+                    foreach (var pair in new Dictionary<string,object> {{"family",runtime["family"]},{"content_id",profile},
+                        {"content_sha256",runtime["content"]},{"fade_ms",800},{"map_speed_ticks",0},{"walk_frame_ms",90},{"speed",0},{"battle_speed",0}})
+                        gameType.GetProperty(pair.Key,All).SetValue(game, pair.Value);
+                    Func<bool> valid = () => {
+                        string id = (string)Call(ranking,null,"Digest",runtime);
+                        ranking.GetProperty("configuration_id",All).SetValue(rank,id);
+                        gameType.GetProperty("rules_sha256",All).SetValue(game,id);
+                        return (bool)Call(ranking,rank,"Valid",game);
+                    };
+                    Check(valid(), "Projected runtime facts " + profile);
+                    runtime.Remove("monster_rush");
+                    Check(!valid(), "Reject runtime disagreement");
+                    ++count;
+                }
+                Check(count == 24, "All 24 contents");
+                return 0;
+            }
             string selected = Path.Combine(root, "palmod/challenge-selection.v1.json"), iniPath = Path.Combine(root, "challenge-rules.ini");
             string originalSelection = File.ReadAllText(Path.Combine(args[1], "online-selection.json")), ini = File.ReadAllText(Path.Combine(args[1], "online.ini"));
             File.WriteAllText(selected, originalSelection); File.WriteAllText(iniPath, ini);
