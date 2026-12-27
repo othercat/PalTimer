@@ -17,7 +17,11 @@ namespace Pal98Timer
         private readonly object gate = new object();
         private bool reading;
         private long nextRead;
-        private string process, fingerprint;
+        private string process, fingerprint, title, titleProfile;
+        internal string TitleFor(string profile)
+        {
+            lock (gate) return error == null && titleProfile == profile ? title : null;
+        }
         private volatile Dictionary<string, string> facts = new Dictionary<string, string>(StringComparer.Ordinal);
         private volatile string error;
         internal Dictionary<string, string> Facts => facts;
@@ -25,7 +29,7 @@ namespace Pal98Timer
         private void SelectProcess(string value)
         {
             if (process == value) return;
-            process = value; nextRead = 0; fingerprint = null;
+            process = value; nextRead = 0; fingerprint = title = titleProfile = null;
             facts = new Dictionary<string, string>(StringComparer.Ordinal); error = "正在读取完整挑战配置。";
         }
         internal void Observe(string root, int processId, ulong processCreated, string profile)
@@ -77,11 +81,13 @@ namespace Pal98Timer
                 if (!EffectiveChallengeConfiguration.CompleteSdl(values)) throw new InvalidDataException("改版完整配置缺项或无效。");
                 var result = new Dictionary<string, string>(StringComparer.Ordinal);
                 EffectiveChallengeConfiguration.AddFacts(result, EffectiveChallengeConfiguration.Serialize(values));
+                string selectedTitle = null;
                 if (activation != null) {
                     EffectiveChallengeConfiguration.RequireSource(Wire.String(activation, "ini"), EffectiveChallengeConfiguration.Serialize(values));
                     if (selection.TryGetValue("effective_ini", out object expected) && expected != null && !Equals(expected, ini))
                         throw new InvalidDataException("已保存的完整配置与实际文件不一致。");
                     var item = Wire.Map(activation["challenge"]); var rules = Wire.Map(item["rules"]);
+                    selectedTitle = OriginalChallengeIdentity.DisplayTitle(Wire.String(item, "title"));
                     if (rules.TryGetValue("sha256", out object hash) && hash is string) {
                         result["config.source.id"] = Wire.String(item, "id");
                         result["config.source.revision"] = Wire.Integer(item, "revision").ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -101,7 +107,8 @@ namespace Pal98Timer
                         if (fingerprint != signature) error = "运行期间配置已改变，保留启动时完整配置；请重启游戏。";
                         return;
                     }
-                    facts = result; fingerprint = signature;
+                    // Freeze the approved title with the process, outside PB/ranking facts.
+                    facts = result; fingerprint = signature; title = selectedTitle; titleProfile = profile;
                     error = changedAfterStart ? "挑战配置文件晚于游戏启动；保留完整文件证据，请重启游戏确认生效。" : null;
                 }
             } catch (Exception failure) when (failure is IOException || failure is InvalidDataException || failure is ArgumentException || failure is UnauthorizedAccessException) {

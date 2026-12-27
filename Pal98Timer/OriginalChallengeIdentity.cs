@@ -25,6 +25,12 @@ namespace Pal98Timer
                 using(var reader=new StreamReader(stream,new UTF8Encoding(false,true),true)) return reader.ReadToEnd();
             }
         }
+        internal static string DisplayTitle(string title)
+        {
+            // The dropdown decoration is not part of the challenge name.
+            return title.StartsWith("在线：", StringComparison.Ordinal) || title.StartsWith("在线:", StringComparison.Ordinal)
+                ? title.Substring(3).Trim() : title;
+        }
         internal static OriginalChallengeIdentity Read(string root, GameplaySnapshot native)
         {
             if(!File.Exists(UserDataStore.ReadGamePath(root,"palmod/challenge-selection.v1.json"))) return null;
@@ -57,9 +63,7 @@ namespace Pal98Timer
             var complete = Pal98.Challenges.EffectiveChallengeConfiguration.Parse(effective);
             foreach (var pair in values) if (!complete.ContainsKey(pair.Key)) complete[pair.Key] = pair.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach (var pair in values) if (!complete.ContainsKey("Priority"+pair.Key)) complete["Priority"+pair.Key] = "0";
-            string title=Wire.String(item,"title");
-            // The dropdown decoration is presentation-only; never send it as a challenge name.
-            if(title.StartsWith("在线：",StringComparison.Ordinal) || title.StartsWith("在线:",StringComparison.Ordinal)) title=title.Substring(3).Trim();
+            string title = DisplayTitle(Wire.String(item,"title"));
             return new OriginalChallengeIdentity {Id=Wire.String(item,"id"),Revision=Wire.Integer(item,"revision"),Title=title,Content=content,
                 RulesHash=Wire.String(rules,"sha256"),Nostalgia=nostalgia, EffectiveIni=Pal98.Challenges.EffectiveChallengeConfiguration.Serialize(complete)};
         }
