@@ -25,7 +25,7 @@ namespace Pal98.Challenges
             "SdlEnableWuQiang", "SdlWuQiangMode", "SdlPrepositionStep", "SdlMonsterRush",
             "SdlInvisibleMonsters", "SdlEraseEscapableEnemies", "SdlPrebattleSlotResidue", "SdlHandScrollLeader",
             "SdlAutoSortInventory", "SdlInventoryRowWrap", "SdlCompressMagicMenu", "SdlShowEnemyDefaultMagic",
-            "SdlRedScreenTaunt", "SdlReturnRoutes", "SdlDreamDirectParty", "SdlUniversalRoastDuck",
+            "SdlRedScreenTaunt", "SdlReturnRoutes", "SdlAskReturnLinger", "SdlDreamDirectParty", "SdlUniversalRoastDuck",
             "SdlMouseFruit99", "SdlThrowFormula", "SdlPrebattleTalisman", "SdlBattleOnlyElementalTalismans",
             "SdlEarthDemonCountdownUnit", "SdlThrowDamageOverkill", "SdlMenuAlwaysStatus", "SdlClassicHiddenAttributes",
             "SdlClassicEnemyDivision", "SdlClassicTouchStop", "SdlUniversalNoPuppetWorm", "SdlNormalPuppetWormDrop",
